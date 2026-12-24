@@ -1,0 +1,55 @@
+import logging
+from collections import defaultdict, deque
+from time import time
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.config import get_settings
+from app.errors import AppError, app_error_handler, error_body, http_error_handler, validation_error_handler
+from app.routes import ask, calls, extra, families, photos, stories
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+log = logging.getLogger("adhoori")
+
+app = FastAPI(title="Adhoori API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.add_exception_handler(AppError, app_error_handler)
+app.add_exception_handler(StarletteHTTPException, http_error_handler)
+app.add_exception_handler(RequestValidationError, validation_error_handler)
+
+_HITS: dict[str, deque] = defaultdict(deque)
+
+
+@app.middleware("http")
+async def rate_limit(request: Request, call_next):
+    if request.url.path in {"/health", "/media"} or request.url.path.startswith("/media/"):
+        return await call_next(request)
+    ip = request.client.host if request.client else "unknown"
+    now = time()
+    bucket = _HITS[ip]
+    while bucket and now - bucket[0] > 60:
+        bucket.popleft()
+    if len(bucket) > 120:
+        return JSONResponse(status_code=429, content=error_body("rate_limited", "Please wait a moment and try again."))
+    bucket.append(now)
+    response = await call_next(request)
+    log.info("%s %s %s", request.method, request.url.path, response.status_code)
+    return response
+
+
+app.include_router(families.router)
+app.include_router(photos.router)
+app.include_router(stories.router)
+app.include_router(ask.router)
+app.include_router(calls.router)
+app.include_router(extra.router)

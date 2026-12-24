@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: adhoori-api
+    runtime: python
+    rootDir: api
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: MOCK_AI
+        value: "true"
+      - key: MOCK_CALLS
+        value: "true"

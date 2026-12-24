@@ -1,0 +1,296 @@
+from __future__ import annotations
+
+import base64
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from app.config import get_settings
+from app.errors import AppError
+from app.fixtures.sample import SAMPLE_STORY
+from app.models.schemas import CutDecision, VoiceCommandResult
+from app.services.cliffhanger import CUT_PROMPT, numbered_sentences_prompt
+
+TRANSLATE_LIMIT = 1900
+CLONE_LIMIT = 900
+
+
+def _client():
+    settings = get_settings()
+    if not settings.sarvam_api_key:
+        raise AppError("missing_key", "SARVAM_API_KEY is not configured.", 500)
+    from sarvamai import SarvamAI
+
+    return SarvamAI(api_subscription_key=settings.sarvam_api_key)
+
+
+def transcribe_wav(path: Path, language: str | None = None) -> dict[str, Any]:
+    settings = get_settings()
+    if settings.mock_ai:
+        text = SAMPLE_STORY["original_ta"]
+        tokens = text.replace(".", " .").split()
+        duration = 8.0
+        try:
+            from app.services.audio import duration_ms
+
+            duration = max(duration_ms(path) / 1000.0, 1.0)
+        except Exception:
+            duration = max(len(tokens) * 0.5, 8.0)
+        step = duration / max(len(tokens), 1)
+        words = []
+        for i, token in enumerate(tokens):
+            start = i * step
+            words.append({"text": token, "start": start, "end": min(duration, start + step * 0.9)})
+        return {"transcript": text, "language_code": language or "ta-IN", "words": words}
+
+    client = _client()
+    kwargs: dict[str, Any] = {
+        "model": "saaras:v4",
+        "mode": "transcribe",
+        "timestamp_granularity": "word",
+    }
+    if language:
+        kwargs["language_code"] = language
+    with path.open("rb") as handle:
+        response = client.speech_to_text.transcribe(file=handle, **kwargs)
+    words = []
+    for word in response.words or []:
+        words.append(
+            {
+                "text": word.text,
+                "start": word.start,
+                "end": word.end,
+            }
+        )
+    return {
+        "transcript": response.transcript,
+        "language_code": response.language_code,
+        "words": words,
+    }
+
+
+def translate_text(text: str, source: str, target: str) -> str:
+    settings = get_settings()
+    if not text.strip():
+        return ""
+    if source == target:
+        return text
+    if settings.mock_ai:
+        if target.startswith("hi"):
+            has_start = "மல்லிகை" in text
+            has_end = "பெட்டி" in text or "கடிதம்" in text
+            if has_start and has_end:
+                return SAMPLE_STORY["translated_hi"]
+            if has_end:
+                return SAMPLE_STORY["part2_hi"]
+            if has_start or len(text) > 40:
+                return SAMPLE_STORY["part1_hi"]
+            return text
+        if target.startswith("ta"):
+            return SAMPLE_STORY["question_ta"]
+        return text
+    client = _client()
+    chunks = _chunk_text(text, TRANSLATE_LIMIT)
+    out: list[str] = []
+    for chunk in chunks:
+        response = client.text.translate(
+            input=chunk,
+            source_language_code=source,
+            target_language_code=target,
+            model="sarvam-translate:v1",
+        )
+        out.append(response.translated_text)
+    return " ".join(out).strip()
+
+
+def choose_cut(sentences: list[dict[str, Any]]) -> CutDecision:
+    settings = get_settings()
+    if settings.mock_ai:
+        cut_after = min(SAMPLE_STORY["cut_after"], max(1, len(sentences) - 1))
+        return CutDecision(
+            cut_after=cut_after,
+            title=SAMPLE_STORY["title"],
+            follow_up=SAMPLE_STORY["follow_up"],
+            suspense=True,
+        )
+    client = _client()
+    prompt = CUT_PROMPT + "\n\n" + numbered_sentences_prompt(sentences)
+    last_error = "Cut model did not return JSON."
+    for _ in range(2):
+        response = client.chat.completions_v2(
+            model="sarvam-105b",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.2,
+            reasoning_effort="low",
+            max_tokens=2048,
+            response_format={"type": "json_object"},
+        )
+        content = response.choices[0].message.content or ""
+        try:
+            data = json.loads(_extract_json(content))
+            return CutDecision.model_validate(data)
+        except Exception as exc:  # noqa: BLE001
+            last_error = str(exc)
+    raise AppError("cut_failed", last_error, 502)
+
+
+def speak_narration(text: str, language: str, dest: Path) -> Path:
+    settings = get_settings()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if settings.mock_ai:
+        from app.services.audio import write_tone_wav
+
+        write_tone_wav(dest, seconds=max(1.5, min(6.0, len(text) / 12)), freq=330)
+        return dest
+    client = _client()
+    speaker = _narrator_for(language)
+    response = client.text_to_speech.convert(
+        text=text,
+        language_code=language if language in _BULBUL_LANGS else "hi-IN",
+        model="bulbul:v4-flash",
+        speaker=speaker,
+        speech_sample_rate=16000,
+    )
+    dest.write_bytes(base64.b64decode(response.audios[0]))
+    return dest
+
+
+def create_voice(clip: Path, name: str, language: str) -> str:
+    settings = get_settings()
+    if settings.mock_ai:
+        return "svc-mock-voice"
+    client = _client()
+    with clip.open("rb") as handle:
+        created = client.voice_cloning.create_voice(
+            file=handle,
+            name=name[:100],
+            language=language,
+            remove_background_noise=True,
+        )
+    return created.data.voice_id
+
+
+def clone_speech(voice_id: str, text: str, language: str, dest: Path) -> Path:
+    settings = get_settings()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if settings.mock_ai:
+        from app.services.audio import write_tone_wav
+
+        write_tone_wav(dest, seconds=max(2.0, min(12.0, len(text) / 10)), freq=196)
+        return dest
+    client = _client()
+    chunks = _chunk_text(text, CLONE_LIMIT)
+    parts: list[Path] = []
+    for i, chunk in enumerate(chunks):
+        response = client.voice_cloning.convert(
+            voice_id=voice_id,
+            text=chunk,
+            language_code=language,
+            enable_qc=True,
+        )
+        part = dest.parent / f"{dest.stem}_{i}.wav"
+        audio_b64 = getattr(response, "audio_b64", None) or getattr(response, "audio", None)
+        part.write_bytes(base64.b64decode(audio_b64))
+        parts.append(part)
+    if len(parts) == 1:
+        dest.write_bytes(parts[0].read_bytes())
+        return dest
+    from app.services.audio import concat_wavs
+
+    return concat_wavs(parts, dest)
+
+
+def delete_voice(voice_id: str) -> None:
+    settings = get_settings()
+    if settings.mock_ai or not voice_id or voice_id.startswith("svc-mock"):
+        return
+    client = _client()
+    client.voice_cloning.delete_voice(voice_id=voice_id)
+
+
+def understand_command(transcript: str) -> VoiceCommandResult:
+    settings = get_settings()
+    if settings.mock_ai:
+        lowered = transcript.lower()
+        if "courtyard" in lowered or "aangan" in lowered or "आँगन" in transcript:
+            return VoiceCommandResult(action="open_courtyard")
+        if "call" in lowered or "कॉल" in transcript:
+            return VoiceCommandResult(action="call_person", person="Nani")
+        if "ask" in lowered or "पूछ" in transcript:
+            return VoiceCommandResult(action="ask_question", person="Nani")
+        return VoiceCommandResult(action="play_story", person="Nani", topic="shaadi")
+    client = _client()
+    response = client.chat.completions_v2(
+        model="sarvam-105b-conversations",
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Return only JSON with action one of play_story, ask_question, "
+                    "call_person, open_courtyard. Optional person and topic. "
+                    "Never return a delete action."
+                ),
+            },
+            {"role": "user", "content": transcript},
+        ],
+        temperature=0.1,
+        max_tokens=256,
+        response_format={"type": "json_object"},
+    )
+    data = json.loads(_extract_json(response.choices[0].message.content or "{}"))
+    result = VoiceCommandResult.model_validate(data)
+    if result.action not in {"play_story", "ask_question", "call_person", "open_courtyard"}:
+        raise AppError("invalid_command", "That voice command is not allowed.")
+    return result
+
+
+def _chunk_text(text: str, limit: int) -> list[str]:
+    if len(text) <= limit:
+        return [text]
+    parts: list[str] = []
+    buf = ""
+    for sentence in re.split(r"(?<=[।.!?])\s+", text):
+        if len(buf) + len(sentence) + 1 <= limit:
+            buf = f"{buf} {sentence}".strip()
+        else:
+            if buf:
+                parts.append(buf)
+            buf = sentence[:limit]
+    if buf:
+        parts.append(buf)
+    return parts
+
+
+def _extract_json(text: str) -> str:
+    text = text.strip()
+    if text.startswith("{"):
+        return text
+    match = re.search(r"\{.*\}", text, re.S)
+    return match.group(0) if match else text
+
+
+_BULBUL_LANGS = {
+    "hi-IN",
+    "bn-IN",
+    "ta-IN",
+    "te-IN",
+    "gu-IN",
+    "kn-IN",
+    "ml-IN",
+    "mr-IN",
+    "pa-IN",
+    "od-IN",
+    "en-IN",
+}
+
+
+def _narrator_for(language: str) -> str:
+    mapping = {
+        "hi-IN": "roopa_hi_narration",
+        "ta-IN": "gokul_ta_narration",
+        "en-IN": "aditi_en_stories",
+        "te-IN": "kavitha_te_narration",
+        "mr-IN": "soham_mr_narration",
+    }
+    return mapping.get(language, "roopa_hi_narration")

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000">
+  <defs>
+    <linearGradient id="sky" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#2a2150"/>
+      <stop offset="1" stop-color="#c8644a"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="1000" fill="url(#sky)"/>
+  <circle cx="620" cy="160" r="70" fill="#f2a33a" opacity="0.85"/>
+  <rect x="80" y="430" width="640" height="420" rx="18" fill="#f6efe2"/>
+  <polygon points="60,450 400,250 740,450" fill="#8d3d32"/>
+  <rect x="340" y="620" width="120" height="230" fill="#1b1c3a"/>
+  <circle cx="250" cy="560" r="46" fill="#c8644a"/>
+  <circle cx="250" cy="500" r="28" fill="#f2a33a"/>
+  <circle cx="540" cy="560" r="46" fill="#5e8c6a"/>
+  <circle cx="540" cy="500" r="28" fill="#f6efe2"/>
+  <text x="400" y="920" text-anchor="middle" fill="#1b1c3a" font-size="36" font-family="Georgia">A wedding evening</text>
+</svg>
