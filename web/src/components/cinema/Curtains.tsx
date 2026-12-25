@@ -5,10 +5,12 @@ type Props = {
   open: boolean
   onDone?: () => void
   visible?: boolean
+  fullWidth?: boolean
 }
 
-export function Curtains({ open, onDone, visible = true }: Props) {
+export function Curtains({ open, onDone, visible = true, fullWidth = false }: Props) {
   const reduce = useReducedMotion()
+  const widthClass = fullWidth ? '' : 'mx-auto max-w-[480px]'
 
   useEffect(() => {
     if (!visible || !onDone) return
@@ -22,7 +24,7 @@ export function Curtains({ open, onDone, visible = true }: Props) {
     return (
       <motion.div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-30 mx-auto max-w-[480px] bg-[#8E2F2A]"
+        className={`pointer-events-none fixed inset-0 z-30 bg-[#8E2F2A] ${widthClass}`}
         initial={{ opacity: open ? 0.92 : 0 }}
         animate={{ opacity: open ? 0 : 0.92 }}
         transition={{ duration: 0.2 }}
@@ -31,7 +33,7 @@ export function Curtains({ open, onDone, visible = true }: Props) {
   }
 
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-30 mx-auto flex max-w-[480px] overflow-hidden">
+    <div aria-hidden="true" className={`pointer-events-none fixed inset-0 z-30 flex overflow-hidden ${widthClass}`}>
       <motion.svg
         viewBox="0 0 240 800"
         preserveAspectRatio="none"

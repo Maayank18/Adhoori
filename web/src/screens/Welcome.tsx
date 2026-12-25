@@ -236,104 +236,130 @@ export function Welcome() {
     )
   }
 
-  // Public Cinematic Landing screen
+  // Responsive Widescreen Public Landing (expands cleanly on laptop, stacks cleanly on 360px phone!)
   const scrollToHowItWorks = () => {
     document.getElementById('how-it-works')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
   }
 
   return (
-    <FilmFrame>
-      <main className="relative min-h-dvh overflow-x-hidden">
-        <Projector active />
-        <Curtains visible={trailerScene === 3} open={false} />
+    <div className="relative min-h-dvh w-full overflow-x-hidden bg-gradient-to-b from-[#1B1C3A] via-[#13142C] to-[#0E0F22] text-[#F6EFE2]">
+      {/* Subtle film grain */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-40 h-full w-full opacity-[0.045]"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <filter id="adhoori-landing-grain">
+          <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch" />
+          <feColorMatrix type="saturate" values="0" />
+        </filter>
+        <rect width="100%" height="100%" filter="url(#adhoori-landing-grain)" />
+      </svg>
 
-        {trailerScene === 3 && (
-          <motion.div
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="fixed inset-0 z-40 mx-auto flex max-w-[480px] flex-col items-center justify-center px-6 text-center"
-          >
-            <p className="text-xs uppercase tracking-[0.34em] text-[#F2A33A]">मध्यांतर · INTERVAL</p>
-            <h2 className="display mt-3 text-4xl text-[#F6EFE2]">कहानी अभी बाकी है</h2>
-            <p className="mt-2 max-w-xs text-sm text-[#F6EFE2]/80">
-              To hear what happened at the door, you have to call.
-            </p>
-            <div className="mt-7 grid w-full max-w-xs gap-3">
+      <Projector active />
+      <Curtains visible={trailerScene === 3} open={false} fullWidth />
+
+      {/* Interactive Interval overlay when trailer finishes */}
+      {trailerScene === 3 && (
+        <motion.div
+          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center px-6 text-center"
+        >
+          <p className="text-xs uppercase tracking-[0.34em] text-[#F2A33A]">मध्यांतर · INTERVAL</p>
+          <h2 className="display mt-3 text-4xl text-[#F6EFE2] md:text-5xl">कहानी अभी बाकी है</h2>
+          <p className="mt-2 max-w-md text-sm text-[#F6EFE2]/80 md:text-base">
+            To hear what happened at the door, you have to call.
+          </p>
+          <div className="mt-7 grid w-full max-w-xs gap-3">
+            <TicketButton
+              label="Start your family’s film"
+              onClick={() => {
+                setTrailerScene(0)
+                setMode('setup')
+              }}
+            />
+            <Link to="/sample" className="btn secondary text-center">
+              Hear the sample
+            </Link>
+            <button
+              type="button"
+              className="btn ghost w-full !text-[#F6EFE2]"
+              onClick={() => setTrailerScene(0)}
+            >
+              Close trailer
+            </button>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Top Navigation Bar (full laptop width, clean mobile header) */}
+      <header className="relative z-20 border-b border-[#F6EFE2]/10 bg-[#0E0F22]/55 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 md:px-8">
+          <AdhooriLogo size="md" showTagline />
+          <nav className="hidden items-center gap-3 md:flex">
+            <button type="button" onClick={scrollToHowItWorks} className="muted px-3 py-1.5 text-sm hover:text-[#F6EFE2]">
+              How it works
+            </button>
+            <Link to="/sample" className="muted px-3 py-1.5 text-sm hover:text-[#F6EFE2]">
+              Hear sample
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMode('pair')}
+              className="rounded-full border border-[#F6EFE2]/22 px-4 py-1.5 text-sm font-semibold text-[#F6EFE2] hover:border-[#F2A33A]"
+            >
+              Pair a device
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('setup')}
+              className="rounded-full bg-[#F2A33A] px-5 py-1.5 text-sm font-bold text-[#0E0F22] shadow"
+            >
+              Open Aangan
+            </button>
+          </nav>
+          {trailerScene > 0 && trailerScene < 3 && (
+            <button type="button" className="muted text-xs md:hidden" onClick={() => setTrailerScene(3)}>
+              Skip
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Hero Section: 1-col on phones, cinematic 2-col on laptops! */}
+      <section className="relative z-10 mx-auto grid min-h-[calc(100dvh-64px)] max-w-6xl items-center gap-8 px-4 py-8 md:grid-cols-12 md:gap-12 md:px-8 md:py-12">
+        {/* Left: Copy + Actions */}
+        <div className="order-2 flex flex-col justify-center text-center md:order-1 md:col-span-6 md:text-left">
+          <p className="text-xs font-bold uppercase tracking-[0.3em] text-[#F2A33A]">
+            Call family more · Living Aangan
+          </p>
+          <h1 className="display mt-3 text-[34px] leading-[1.12] text-[#F6EFE2] md:text-[56px]">
+            Every family story deserves its second half.
+          </h1>
+          <p className="muted mx-auto mt-4 max-w-md text-base leading-relaxed md:mx-0 md:text-lg">
+            A photo should not just sit in a gallery. It should speak. Hear loved ones in your language — and unlock the ending with a real phone call.
+          </p>
+
+          <div className="mt-7 grid gap-3 sm:mx-auto sm:w-full sm:max-w-md md:mx-0">
+            <div className="grid gap-3 md:flex md:items-center">
               <TicketButton
                 label="Start your family’s film"
-                onClick={() => {
-                  setTrailerScene(0)
-                  setMode('setup')
-                }}
+                className="md:w-auto md:px-8"
+                onClick={() => setMode('setup')}
               />
-              <Link to="/sample" className="btn secondary text-center">
-                Hear the sample
-              </Link>
-              <button
-                type="button"
-                className="btn ghost w-full !text-[#F6EFE2]"
-                onClick={() => setTrailerScene(0)}
-              >
-                Close trailer
-              </button>
+              {trailerScene === 0 && (
+                <button
+                  type="button"
+                  className="btn secondary md:shrink-0 md:px-6"
+                  onClick={() => setTrailerScene(1)}
+                >
+                  Play trailer
+                </button>
+              )}
             </div>
-          </motion.div>
-        )}
 
-        <section className="relative z-10 mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-between px-4 pb-5 pt-6">
-          <div className="flex items-center justify-between">
-            <AdhooriLogo size="md" showTagline />
-            {trailerScene > 0 && trailerScene < 3 && (
-              <button type="button" className="muted text-xs" onClick={() => setTrailerScene(3)}>
-                Skip
-              </button>
-            )}
-          </div>
-
-          <div className="my-auto py-3 text-center">
-            <motion.div
-              className="relative mx-auto overflow-hidden rounded-2xl border border-[#F6EFE2]/25 bg-[#0E0F22] shadow-2xl"
-              initial={reduce ? { opacity: 0.9 } : { opacity: 0.88 }}
-              animate={{ opacity: 1 }}
-            >
-              <img
-                src="/sample-wedding.jpg"
-                alt="Sepia wedding photograph"
-                className="sepia h-56 w-full object-cover object-[center_35%] transition-all duration-700"
-                style={{
-                  filter:
-                    trailerScene === 0
-                      ? 'sepia(0.9) brightness(0.75)'
-                      : trailerScene === 1
-                        ? 'sepia(0.85) contrast(1.1) brightness(1.08)'
-                        : 'sepia(0.78) brightness(0.85)',
-                }}
-              />
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0E0F22] via-[#0E0F22]/70 to-transparent px-4 py-3">
-                <p className="text-sm italic text-[#F6EFE2]">
-                  {trailerScene === 2
-                    ? '“…tabhi darwaze par koi aakar khada hua.”'
-                    : 'A photo should not just sit in a gallery. It should speak.'}
-                </p>
-              </div>
-            </motion.div>
-
-            <h1 className="display mt-5 text-[30px] leading-[1.15] text-[#F6EFE2]">
-              Every family story deserves its second half.
-            </h1>
-            <p className="muted mx-auto mt-2 max-w-xs text-[15px]">
-              The story stops at the interval. The ending waits on a phone call.
-            </p>
-          </div>
-
-          <div className="grid gap-2.5">
-            {trailerScene === 0 && (
-              <button type="button" className="btn secondary w-full" onClick={() => setTrailerScene(1)}>
-                Play the trailer
-              </button>
-            )}
-            <TicketButton label="Start your family’s film" onClick={() => setMode('setup')} />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5 md:max-w-md">
               <Link to="/sample" className="btn secondary flex items-center justify-center text-center !text-sm">
                 Hear the sample
               </Link>
@@ -341,38 +367,73 @@ export function Welcome() {
                 Pair a device
               </button>
             </div>
+          </div>
 
-            <button
-              type="button"
-              onClick={scrollToHowItWorks}
-              className="mx-auto mt-1 flex flex-col items-center gap-0.5 border-0 bg-transparent py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#F2A33A]/90 hover:text-[#F6EFE2]"
+          <button
+            type="button"
+            onClick={scrollToHowItWorks}
+            className="mx-auto mt-6 inline-flex items-center gap-1.5 border-0 bg-transparent text-xs font-semibold uppercase tracking-[0.22em] text-[#F2A33A]/90 hover:text-[#F6EFE2] md:mx-0 md:w-fit"
+          >
+            <span>How it works</span>
+            <motion.span
+              aria-hidden="true"
+              className="text-base leading-none"
+              animate={reduce ? undefined : { y: [0, 4, 0] }}
+              transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
             >
-              <span>How it works</span>
-              <motion.span
-                aria-hidden="true"
-                className="text-base leading-none"
-                animate={reduce ? undefined : { y: [0, 4, 0] }}
-                transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-              >
-                ↓
-              </motion.span>
-            </button>
-          </div>
-        </section>
+              ↓
+            </motion.span>
+          </button>
+        </div>
 
-        <section
-          id="how-it-works"
-          className="relative z-10 mx-auto grid w-full max-w-[480px] gap-4 px-4 pb-16 pt-6"
-        >
-          <div className="text-center">
-            <p className="text-xs uppercase tracking-[0.28em] text-[#F2A33A]">In three frames</p>
-            <h2 className="display mt-1 text-3xl text-[#F6EFE2]">How Adhoori works</h2>
-          </div>
+        {/* Right: Hero Sepia Wedding Frame */}
+        <div className="order-1 md:order-2 md:col-span-6">
+          <motion.div
+            className="relative mx-auto overflow-hidden rounded-[28px] border border-[#F2A33A]/35 bg-[#0E0F22] shadow-[0_32px_70px_rgba(0,0,0,0.55)]"
+            initial={reduce ? { opacity: 0.9 } : { opacity: 0.88, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.5 }}
+          >
+            <div className="film-sprockets opacity-60" />
+            <div className="relative">
+              <img
+                src="/sample-wedding.jpg"
+                alt="Sepia wedding photograph"
+                className="sepia h-60 w-full object-cover object-[center_35%] transition-all duration-700 md:h-[420px]"
+                style={{
+                  filter:
+                    trailerScene === 0
+                      ? 'sepia(0.88) brightness(0.82)'
+                      : trailerScene === 1
+                        ? 'sepia(0.82) contrast(1.08) brightness(1.05)'
+                        : 'sepia(0.75) brightness(0.88)',
+                }}
+              />
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0E0F22] via-[#0E0F22]/70 to-transparent px-5 py-5">
+                <p className="text-sm italic text-[#F6EFE2] md:text-base">
+                  {trailerScene === 2
+                    ? '“…tabhi darwaze par koi aakar khada hua.”'
+                    : 'A photo should not just sit in a gallery. It should speak.'}
+                </p>
+              </div>
+            </div>
+            <div className="film-sprockets opacity-60" />
+          </motion.div>
+        </div>
+      </section>
 
+      {/* How it works: 3 film frames (1-col phone, 3-col laptop!) */}
+      <section id="how-it-works" className="relative z-10 mx-auto max-w-6xl px-4 pb-20 pt-8 md:px-8">
+        <div className="mb-8 text-center">
+          <p className="text-xs uppercase tracking-[0.28em] text-[#F2A33A]">In three frames</p>
+          <h2 className="display mt-1 text-3xl text-[#F6EFE2] md:text-4xl">How Adhoori works</h2>
+        </div>
+
+        <div className="grid gap-5 md:grid-cols-3">
           {[
             { num: '01', title: 'Speak', text: 'Upload a photo and record what it means, or tap a face to ask a relative over WhatsApp.' },
-            { num: '02', title: 'Listen', text: 'Step into your Aangan, open someone’s door, and hear their voice in your language.' },
-            { num: '03', title: 'Call', text: 'Reply by voice right there, or call for 60 seconds to unlock an Adhoori ending.' },
+            { num: '02', title: 'Listen', text: 'Step into your Aangan, open someone’s glowing door, and hear their voice in your language.' },
+            { num: '03', title: 'Call', text: 'Reply by voice right there, or call for 60 seconds to unlock an Adhoori ending in color.' },
           ].map((frame) => (
             <motion.div
               key={frame.num}
@@ -380,31 +441,34 @@ export function Welcome() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.35 }}
               transition={{ duration: 0.4 }}
-              className="dark-card"
+              className="dark-card flex flex-col justify-between"
             >
-              <div className="film-sprockets mb-3 opacity-50" />
-              <p className="text-xs uppercase tracking-[0.26em] text-[#F2A33A]">Frame {frame.num}</p>
-              <h3 className="display mt-1 text-2xl">{frame.title}</h3>
-              <p className="muted mt-1 text-sm leading-relaxed">{frame.text}</p>
-              <div className="film-sprockets mt-3 opacity-50" />
+              <div className="film-sprockets mb-4 opacity-50" />
+              <div>
+                <p className="text-xs uppercase tracking-[0.26em] text-[#F2A33A]">Frame {frame.num}</p>
+                <h3 className="display mt-1 text-2xl">{frame.title}</h3>
+                <p className="muted mt-2 text-sm leading-relaxed">{frame.text}</p>
+              </div>
+              <div className="film-sprockets mt-4 opacity-50" />
             </motion.div>
           ))}
+        </div>
 
-          <div className="mt-2 grid gap-2.5 text-center">
-            <TicketButton label="Start your family’s film" onClick={() => setMode('setup')} />
-            <Link to="/sample" className="btn secondary text-center">
-              Hear the sample
-            </Link>
-            <button
-              type="button"
-              className="muted mx-auto mt-1 text-xs underline"
-              onClick={() => window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' })}
-            >
-              Back to top ↑
-            </button>
-          </div>
-        </section>
-      </main>
-    </FilmFrame>
+        <div className="mt-10 flex flex-col items-center gap-3 text-center">
+          <TicketButton
+            label="Start your family’s film"
+            className="max-w-xs"
+            onClick={() => setMode('setup')}
+          />
+          <button
+            type="button"
+            className="muted text-xs underline"
+            onClick={() => window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' })}
+          >
+            Back to top ↑
+          </button>
+        </div>
+      </section>
+    </div>
   )
 }
