@@ -568,7 +568,7 @@ export function VoiceThread({
             </button>
             <input
               autoFocus
-              className="field !py-2 !text-sm"
+              className="field-dark !py-2 !text-sm"
               placeholder="Write a warm note…"
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}

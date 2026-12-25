@@ -1,15 +1,24 @@
-import { useState } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { useRecorder } from '../audio/useRecorder'
 import { LetterboxUploadOverlay } from '../components/cinema/LetterboxUploadOverlay'
+import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { AppShell } from '../components/layout/AppShell'
 import { useSession } from '../store/session'
 
+function fmtSec(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = Math.floor(sec % 60)
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
 export function ShareMemoryScreen() {
   const token = useSession((s) => s.token)
   const navigate = useNavigate()
+  const reduce = useReducedMotion()
   const recorder = useRecorder()
   const consentRecorder = useRecorder()
 
@@ -20,8 +29,18 @@ export function ShareMemoryScreen() {
   const [visibility, setVisibility] = useState<'private' | 'circle' | 'all'>('private')
   const [circles, setCircles] = useState<string[]>(['family'])
   const [consent, setConsent] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!recorder.recording) return
+    const started = Date.now()
+    const timer = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - started) / 1000))
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [recorder.recording])
 
   const onPickPhoto = (file: File) => {
     setPhoto(file)
@@ -70,21 +89,26 @@ export function ShareMemoryScreen() {
     <AppShell>
       <LetterboxUploadOverlay open={busy} previewUrl={previewUrl} />
       <div className="mx-auto max-w-2xl">
-        <p className="text-xs font-bold uppercase tracking-[0.26em] text-[#F2A33A]">Speaking photo</p>
-        <h1 className="display mt-1 text-3xl md:text-4xl">Share a photo that speaks</h1>
-        <p className="muted mt-1 text-sm">
-          Upload a photograph, speak what it means to you, and choose exactly who can hear it.
+        <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-[#F6B95E]">Speaking photo</p>
+        <h1 className="display mt-1 text-3xl text-[#F6EFE2] md:text-[40px]">Share a photo that speaks</h1>
+        <p className="mt-1.5 text-sm text-[#F6EFE2]/70">
+          Slip a photograph into your Aangan, record what it means in your voice, and choose exactly who can hear it.
         </p>
 
         <div className="mt-6 grid gap-5">
-          {/* 1. Photo */}
-          <section className="dark-card">
-            <h2 className="text-xs font-bold uppercase tracking-[0.22em] text-[#F2A33A]">1 · Photograph</h2>
+          {/* 1. Photograph */}
+          <motion.section
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3 }}
+            className="rounded-3xl border border-[#F6EFE2]/12 bg-[#161730]/88 p-5 shadow-[0_18px_40px_rgba(0,0,0,0.28)]"
+          >
+            <h2 className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#F6B95E]">1 · Photograph</h2>
             {previewUrl ? (
-              <div className="relative mt-3 overflow-hidden rounded-2xl border border-[#F6EFE2]/20">
-                <img src={previewUrl} alt="Selected memory" className="h-60 w-full object-cover" />
-                <label className="btn secondary absolute bottom-3 right-3 !min-h-9 !px-3 !text-xs">
-                  Change
+              <div className="relative mt-3 overflow-hidden rounded-2xl border border-[#F2A33A]/35 bg-black">
+                <img src={previewUrl} alt="Selected memory" className="h-64 w-full object-cover" />
+                <label className="absolute bottom-3 right-3 inline-flex h-9 cursor-pointer items-center rounded-full border border-[#F6EFE2]/35 bg-[#0E0F22]/80 px-4 text-xs font-semibold text-[#F6EFE2] backdrop-blur hover:border-[#F2A33A]">
+                  Change photo
                   <input
                     type="file"
                     accept="image/*"
@@ -97,9 +121,15 @@ export function ShareMemoryScreen() {
                 </label>
               </div>
             ) : (
-              <label className="mt-3 flex h-44 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#F2A33A]/45 bg-[#0E0F22]/60 text-center">
-                <span className="display text-2xl text-[#F2A33A]">+ Choose a photo</span>
-                <span className="muted mt-1 text-xs">JPEG, PNG, or WebP up to 8 MB</span>
+              <label className="group mt-3 flex h-48 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[#F2A33A]/45 bg-[#0E0F22]/60 text-center transition-colors hover:border-[#F2A33A] hover:bg-[#0E0F22]/85">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full border border-[#F2A33A]/40 bg-[#F2A33A]/12 text-[#F6B95E] transition-transform group-hover:scale-105">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+                    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+                    <circle cx="12" cy="13" r="3" />
+                  </svg>
+                </span>
+                <span className="display mt-3 text-2xl text-[#F6EFE2]">Choose a photo</span>
+                <span className="mt-1 text-xs text-[#F6EFE2]/55">JPEG, PNG, or WebP · up to 8 MB</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -112,40 +142,106 @@ export function ShareMemoryScreen() {
               </label>
             )}
             <input
-              className="field mt-3"
+              className="field-dark mt-3"
               placeholder="Optional title (e.g. Sunday chai on the terrace)"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
-          </section>
+          </motion.section>
 
-          {/* 2. Voice message */}
-          <section className="dark-card">
-            <h2 className="text-xs font-bold uppercase tracking-[0.22em] text-[#F2A33A]">2 · Speak your heart</h2>
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                className={`btn ${recorder.recording ? 'danger' : ''}`}
-                onClick={() => {
-                  if (recorder.recording) recorder.stop()
-                  else {
-                    recorder.reset()
-                    void recorder.start()
-                  }
-                }}
-              >
-                {recorder.recording ? 'Stop recording' : recorder.blob ? 'Record again' : 'Tap to record voice'}
-              </button>
-              {recorder.url && !recorder.recording && (
-                <audio className="flex-1 min-w-[200px]" controls src={recorder.url} />
+          {/* 2. Speak your heart — Live pulsing mic + cinema waveform preview */}
+          <motion.section
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, delay: 0.06 }}
+            className="rounded-3xl border border-[#F6EFE2]/12 bg-[#161730]/88 p-5 shadow-[0_18px_40px_rgba(0,0,0,0.28)]"
+          >
+            <h2 className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#F6B95E]">2 · Speak your heart</h2>
+
+            <div className="mt-4 flex flex-col gap-3">
+              {recorder.url && !recorder.recording ? (
+                <>
+                  <ReelPlayer src={recorder.url} />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      className="inline-flex h-9 items-center rounded-full border border-[#F6EFE2]/22 bg-[#0E0F22]/70 px-4 text-xs font-semibold text-[#F6EFE2]/82 hover:border-[#F2A33A]"
+                      onClick={() => {
+                        setElapsed(0)
+                        recorder.reset()
+                        void recorder.start()
+                      }}
+                    >
+                      Record again
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center gap-4 rounded-2xl border border-[#F6EFE2]/10 bg-[#0E0F22]/65 p-4">
+                  <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+                    {recorder.recording && !reduce && (
+                      <motion.span
+                        aria-hidden="true"
+                        animate={{ scale: 1 + recorder.level * 0.55, opacity: 0.32 + recorder.level * 0.5 }}
+                        transition={{ duration: 0.08 }}
+                        className="pointer-events-none absolute inset-0 rounded-full bg-[#F2A33A]"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      aria-label={recorder.recording ? 'Stop recording' : 'Start recording'}
+                      onClick={() => {
+                        if (recorder.recording) recorder.stop()
+                        else {
+                          setElapsed(0)
+                          recorder.reset()
+                          void recorder.start()
+                        }
+                      }}
+                      className="relative z-10 flex h-14 w-14 items-center justify-center rounded-full shadow-lg transition-transform active:scale-95"
+                      style={{
+                        background: recorder.recording
+                          ? 'linear-gradient(180deg, #D9534F 0%, #8E2F2A 100%)'
+                          : 'linear-gradient(180deg, #F9BE62 0%, #E69329 100%)',
+                        color: recorder.recording ? '#F6EFE2' : '#0E0F22',
+                      }}
+                    >
+                      {recorder.recording ? (
+                        <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+                          <rect x="6" y="6" width="12" height="12" rx="2" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+                          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                          <line x1="12" x2="12" y1="19" y2="22" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+
+                  <div>
+                    <p className="text-sm font-semibold text-[#F6EFE2]">
+                      {recorder.recording ? 'Listening… tap to stop' : 'Tap to record your voice'}
+                    </p>
+                    <p className="mt-0.5 text-xs tabular-nums text-[#F6EFE2]/60">
+                      {recorder.recording
+                        ? `${fmtSec(elapsed)} recorded · Speak naturally`
+                        : 'Tell the story behind this photograph in your own language.'}
+                    </p>
+                  </div>
+                </div>
               )}
             </div>
+
             {recorder.error === 'denied' && (
-              <p className="mt-2 text-xs text-[#C8644A]">Microphone access is blocked. Please allow mic permission.</p>
+              <p className="mt-2.5 text-xs text-[#F09A88]">
+                Microphone access is blocked. Please allow mic permission in your browser.
+              </p>
             )}
 
-            {/* Optional consent for translation/cloning */}
-            <label className="mt-4 flex items-start gap-2.5 text-xs text-[#F6EFE2]/80">
+            {/* Optional spoken consent */}
+            <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-xs text-[#F6EFE2]/78">
               <input
                 type="checkbox"
                 checked={consent}
@@ -153,16 +249,18 @@ export function ShareMemoryScreen() {
                   setConsent(e.target.checked)
                   if (!e.target.checked) consentRecorder.reset()
                 }}
-                className="mt-0.5"
+                className="mt-0.5 accent-[#F2A33A]"
               />
               <span>Allow translating this memory into listeners’ languages in my voice (requires spoken yes).</span>
             </label>
             {consent && (
-              <div className="mt-2 rounded-xl bg-[#0E0F22]/75 p-3">
-                <p className="text-xs text-[#F6EFE2]/80">Say “Yes, you may translate this in my voice.”</p>
+              <div className="mt-2.5 rounded-2xl border border-[#F2A33A]/25 bg-[#0E0F22]/75 p-3.5">
+                <p className="text-xs text-[#F6EFE2]/82">
+                  Read aloud: <span className="italic text-[#F6B95E]">“Yes, you may translate this in my voice.”</span>
+                </p>
                 <button
                   type="button"
-                  className="btn secondary mt-2 !min-h-9 !px-3 !text-xs"
+                  className="mt-2.5 inline-flex h-9 items-center rounded-full border border-[#F2A33A]/45 bg-[#F2A33A]/12 px-4 text-xs font-semibold text-[#F6B95E] hover:bg-[#F2A33A]/22"
                   onClick={() => {
                     if (consentRecorder.recording) {
                       consentRecorder.stop()
@@ -172,32 +270,41 @@ export function ShareMemoryScreen() {
                     }
                   }}
                 >
-                  {consentRecorder.recording ? 'Stop permission clip' : consentRecorder.blob ? 'Permission recorded ✓' : 'Record permission'}
+                  {consentRecorder.recording
+                    ? 'Stop permission clip'
+                    : consentRecorder.blob
+                      ? 'Permission recorded ✓'
+                      : 'Record permission'}
                 </button>
               </div>
             )}
-          </section>
+          </motion.section>
 
-          {/* 3. Type & Visibility (Private by default!) */}
-          <section className="dark-card">
-            <h2 className="text-xs font-bold uppercase tracking-[0.22em] text-[#F2A33A]">3 · Story mode &amp; privacy</h2>
-            <div className="mt-3 grid grid-cols-2 gap-2">
+          {/* 3. Story mode & privacy */}
+          <motion.section
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, delay: 0.12 }}
+            className="rounded-3xl border border-[#F6EFE2]/12 bg-[#161730]/88 p-5 shadow-[0_18px_40px_rgba(0,0,0,0.28)]"
+          >
+            <h2 className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#F6B95E]">3 · Story mode &amp; privacy</h2>
+            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {[
                 { id: 'open', label: 'Open memory', sub: 'Plays fully right away' },
-                { id: 'adhoori', label: 'Adhoori', sub: 'Ending unlocks on a call' },
+                { id: 'adhoori', label: 'Adhoori', sub: 'Ending unlocks on a 60s call' },
               ].map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setKind(opt.id as 'open' | 'adhoori')}
-                  className="rounded-xl border p-3 text-left transition-colors"
+                  className="rounded-2xl border p-3.5 text-left transition-colors"
                   style={{
-                    borderColor: kind === opt.id ? '#F2A33A' : 'rgba(246,239,226,0.18)',
-                    backgroundColor: kind === opt.id ? 'rgba(242,163,58,0.14)' : 'rgba(14,15,34,0.6)',
+                    borderColor: kind === opt.id ? '#F2A33A' : 'rgba(246,239,226,0.14)',
+                    backgroundColor: kind === opt.id ? 'rgba(242,163,58,0.14)' : 'rgba(14,15,34,0.65)',
                   }}
                 >
                   <p className="font-bold text-[#F6EFE2]">{opt.label}</p>
-                  <p className="muted text-xs">{opt.sub}</p>
+                  <p className="mt-0.5 text-xs text-[#F6EFE2]/65">{opt.sub}</p>
                 </button>
               ))}
             </div>
@@ -212,7 +319,7 @@ export function ShareMemoryScreen() {
                   key={v.id}
                   type="button"
                   onClick={() => setVisibility(v.id as 'private' | 'circle' | 'all')}
-                  className="rounded-full px-3.5 py-1.5 text-xs font-bold"
+                  className="rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors"
                   style={{
                     backgroundColor: visibility === v.id ? '#F2A33A' : 'rgba(246,239,226,0.1)',
                     color: visibility === v.id ? '#0E0F22' : '#F6EFE2',
@@ -230,10 +337,11 @@ export function ShareMemoryScreen() {
                     key={c}
                     type="button"
                     onClick={() => toggleCircle(c)}
-                    className="rounded-full border px-3 py-1 text-xs capitalize"
+                    className="rounded-full border px-3 py-1 text-xs font-semibold capitalize"
                     style={{
-                      borderColor: circles.includes(c) ? '#5E8C6A' : 'rgba(246,239,226,0.2)',
-                      backgroundColor: circles.includes(c) ? 'rgba(94,140,106,0.35)' : 'transparent',
+                      borderColor: circles.includes(c) ? '#6FA980' : 'rgba(246,239,226,0.18)',
+                      backgroundColor: circles.includes(c) ? 'rgba(111,169,128,0.28)' : 'transparent',
+                      color: '#F6EFE2',
                     }}
                   >
                     {c}
@@ -241,9 +349,9 @@ export function ShareMemoryScreen() {
                 ))}
               </div>
             )}
-          </section>
+          </motion.section>
 
-          {error && <p className="rounded-xl bg-[#8E2F2A]/35 px-3 py-2 text-sm">{error}</p>}
+          {error && <p className="rounded-2xl border border-[#C84A3A]/45 bg-[#2A1720]/85 px-4 py-2.5 text-sm">{error}</p>}
 
           <TicketButton
             busy={busy}

@@ -34,15 +34,15 @@ type MeshPayload = {
 
 const CIRCLE_COLOR: Record<Circle, string> = {
   family: '#F2A33A',
-  friends: '#5E8C6A',
+  friends: '#6FA980',
   others: '#C8A9E0',
 }
 
 // Deterministic twinkling starlight field for the cosmic courtyard
-const STARS = Array.from({ length: 34 }, (_, i) => ({
+const STARS = Array.from({ length: 42 }, (_, i) => ({
   left: `${((i * 37 + 11) % 94) + 3}%`,
   top: `${((i * 53 + 17) % 92) + 4}%`,
-  size: i % 5 === 0 ? 3 : i % 3 === 0 ? 2 : 1.5,
+  size: i % 6 === 0 ? 3 : i % 3 === 0 ? 2 : 1.5,
   delay: `${((i * 0.43) % 4.5).toFixed(2)}s`,
 }))
 
@@ -68,7 +68,6 @@ function layoutNodes(nodes: MeshNode[]) {
       const angle = cfg.startAngle + (posInTier / Math.max(1, inTier)) * Math.PI * 2 + tier * 0.35
       const x = Math.cos(angle) * radius
       const y = Math.sin(angle) * radius
-      // Slight graceful curve control point for organic constellation threads
       const curveAngle = angle + (idx % 2 === 0 ? 0.24 : -0.24)
       const cx = Math.cos(curveAngle) * (radius * 0.56)
       const cy = Math.sin(curveAngle) * (radius * 0.56)
@@ -90,8 +89,8 @@ export function AanganScreen() {
   const [filter, setFilter] = useState<'all' | Circle>('all')
   const [viewMode, setViewMode] = useState<'mesh' | 'list'>('mesh')
   const [openingDoor, setOpeningDoor] = useState<{ id: string; name: string; color: string } | null>(null)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
 
-  // Pan & zoom state for the multiverse canvas
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(0.95)
   const dragRef = useRef<{ active: boolean; sx: number; sy: number; ox: number; oy: number }>({
@@ -157,6 +156,8 @@ export function AanganScreen() {
 
   const positioned = useMemo(() => layoutNodes(filteredNodes), [filteredNodes])
   const dense = positioned.length > 14
+  const hoveredNode = positioned.find((n) => n.id === hoveredId) || null
+  const hasPeople = Boolean(mesh && mesh.nodes.length > 0)
 
   const enterDoor = (node: { id: string; name: string; color: string }) => {
     setOpeningDoor(node)
@@ -177,74 +178,115 @@ export function AanganScreen() {
         }}
       />
 
-      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 pt-4 md:px-6">
-        {/* Header & Search/Controls */}
+      <div className="mx-auto flex max-w-7xl flex-col gap-3.5 px-4 pt-5 md:px-7">
+        {/* Clean Header & Controls */}
         <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#F2A33A]">
-              {mesh?.family_name || 'Your Multiverse'} · Living Courtyard
+            <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-[#F6B95E]">
+              {mesh?.family_name && mesh.family_name.toLowerCase() !== 'home'
+                ? `${mesh.family_name} · Living Courtyard`
+                : 'Living Courtyard · Multiverse'}
             </p>
-            <h1 className="display mt-0.5 text-3xl md:text-4xl">Aangan</h1>
+            <h1 className="display mt-1 text-3xl text-[#F6EFE2] md:text-[40px]">Aangan</h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="search"
-              placeholder="Search people…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="field !w-44 !py-2 !text-sm"
-            />
-            <div className="inline-flex rounded-full border border-[#F6EFE2]/16 bg-[#0E0F22]/85 p-0.5">
-              {(['mesh', 'list'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setViewMode(m)}
-                  className="rounded-full px-3.5 py-1 text-xs font-bold capitalize"
-                  style={{
-                    backgroundColor: viewMode === m ? '#F2A33A' : 'transparent',
-                    color: viewMode === m ? '#0E0F22' : 'rgba(246,239,226,0.75)',
-                  }}
+            {/* Dark-glass search field (never a harsh white box!) */}
+            {hasPeople && (
+              <div className="relative">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#F6EFE2]/45"
                 >
-                  {m}
-                </button>
-              ))}
-            </div>
-            <Link to="/account" className="btn !min-h-9 !px-3.5 !text-xs inline-flex items-center">
-              + Invite
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </svg>
+                <input
+                  type="search"
+                  placeholder="Search people…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="field-dark h-9 w-44 !rounded-full !py-0 !pl-8 !pr-3 !text-xs sm:w-48"
+                />
+              </div>
+            )}
+
+            {hasPeople && (
+              <div className="inline-flex h-9 items-center rounded-full border border-[#F6EFE2]/14 bg-[#0E0F22]/80 p-0.5">
+                {(
+                  [
+                    { id: 'mesh', label: 'Mesh' },
+                    { id: 'list', label: 'List' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setViewMode(m.id)}
+                    className="inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-bold transition-colors"
+                    style={{
+                      backgroundColor: viewMode === m.id ? '#F2A33A' : 'transparent',
+                      color: viewMode === m.id ? '#0E0F22' : 'rgba(246,239,226,0.72)',
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <Link
+              to="/account"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#F9BE62] to-[#E69329] px-4 text-xs font-bold text-[#0E0F22] shadow-[0_4px_16px_rgba(242,163,58,0.3)] transition-transform hover:scale-[1.02] active:scale-95"
+            >
+              <span>+ Invite</span>
             </Link>
           </div>
         </div>
 
-        {/* Circle filters & legend */}
-        <div className="flex flex-wrap items-center gap-2">
-          {(['all', 'family', 'friends', 'others'] as const).map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setFilter(c)}
-              className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold capitalize backdrop-blur-sm transition-colors"
-              style={{
-                borderColor: filter === c ? '#F2A33A' : 'rgba(246,239,226,0.18)',
-                backgroundColor: filter === c ? 'rgba(242,163,58,0.2)' : 'rgba(14,15,34,0.55)',
-                color: '#F6EFE2',
-              }}
-            >
-              {c !== 'all' && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: CIRCLE_COLOR[c] }} />}
-              {c}
-            </button>
-          ))}
-          <span className="muted text-xs">{filteredNodes.length} doors</span>
-        </div>
+        {/* Circle filter bar */}
+        {hasPeople && (
+          <div className="flex flex-wrap items-center gap-2">
+            {(['all', 'family', 'friends', 'others'] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setFilter(c)}
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[11px] font-bold capitalize backdrop-blur-sm transition-colors"
+                style={{
+                  borderColor: filter === c ? '#F2A33A' : 'rgba(246,239,226,0.14)',
+                  backgroundColor: filter === c ? 'rgba(242,163,58,0.18)' : 'rgba(14,15,34,0.55)',
+                  color: '#F6EFE2',
+                }}
+              >
+                {c !== 'all' && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: CIRCLE_COLOR[c] }} />}
+                {c}
+              </button>
+            ))}
+            <span className="text-xs text-[#F6EFE2]/55">{filteredNodes.length} doors</span>
+          </div>
+        )}
 
-        {error && <p className="rounded-xl bg-[#8E2F2A]/30 px-3 py-2 text-sm">{error}</p>}
+        {error && <p className="rounded-2xl border border-[#C84A3A]/45 bg-[#2A1720]/85 px-4 py-2.5 text-sm">{error}</p>}
 
-        {/* Empty Aangan state — cosmic preview ring inviting first person */}
+        {/* Living Cosmic Empty State — Shows REAL rotating astrolabe + clickable ghost doors! */}
         {mesh && mesh.nodes.length === 0 && (
-          <div className="relative overflow-hidden rounded-3xl border border-[#F2A33A]/30 bg-[radial-gradient(ellipse_at_center,#241F4A_0%,#0E0F22_60%,#070812_100%)] px-6 py-16 text-center shadow-2xl">
+          <div
+            className="relative flex min-h-[520px] w-full flex-col items-center justify-center overflow-hidden rounded-[28px] border border-[#F2A33A]/28 px-5 py-12 text-center shadow-[0_28px_80px_rgba(0,0,0,0.6)] md:min-h-[580px]"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 42%, rgba(242,163,58,0.18) 0%, rgba(44,31,82,0.52) 28%, rgba(14,15,34,0.96) 66%, #060711 100%)',
+            }}
+          >
+            {/* Twinkling starfield */}
             <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-              {STARS.slice(0, 18).map((s, i) => (
+              {STARS.map((s, i) => (
                 <span
                   key={i}
                   className="star-twinkle absolute rounded-full bg-[#F6EFE2]"
@@ -252,17 +294,83 @@ export function AanganScreen() {
                 />
               ))}
             </div>
-            <div className="relative z-10 mx-auto max-w-md">
-              <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full border-4 border-[#F2A33A] bg-[#8E2F2A] shadow-[0_0_48px_rgba(242,163,58,0.55)]">
-                <span className="display text-4xl text-[#F6EFE2]">{mesh.me.name.charAt(0).toUpperCase()}</span>
+
+            {/* Live rotating brass astrolabe preview + clickable ghost invite portals */}
+            <div className="relative flex h-[280px] w-[280px] items-center justify-center sm:h-[320px] sm:w-[320px]">
+              <svg
+                className="pointer-events-none absolute inset-0 h-full w-full"
+                viewBox="-180 -180 360 360"
+                aria-hidden="true"
+              >
+                <g className={reduce ? '' : 'astrolabe-spin'}>
+                  <circle r="112" fill="none" stroke="#F2A33A" strokeOpacity="0.34" strokeWidth="1.2" strokeDasharray="6 9" />
+                  <circle cx="112" cy="0" r="3" fill="#F2A33A" fillOpacity="0.85" />
+                </g>
+                <g className={reduce ? '' : 'astrolabe-spin-rev'}>
+                  <circle r="154" fill="none" stroke="#6FA980" strokeOpacity="0.28" strokeWidth="1.1" strokeDasharray="4 11" />
+                  <circle cx="-154" cy="0" r="2.5" fill="#6FA980" fillOpacity="0.75" />
+                </g>
+                <path d="M 0 0 Q -52 -58 -86 -82" fill="none" stroke="#F2A33A" strokeOpacity="0.28" strokeWidth="1.2" strokeDasharray="3 5" />
+                <path d="M 0 0 Q 62 -36 106 -52" fill="none" stroke="#6FA980" strokeOpacity="0.28" strokeWidth="1.2" strokeDasharray="3 5" />
+                <path d="M 0 0 Q 12 72 18 112" fill="none" stroke="#C8A9E0" strokeOpacity="0.28" strokeWidth="1.2" strokeDasharray="3 5" />
+              </svg>
+
+              {/* Center Sun: YOU */}
+              <div className="relative z-10 flex h-24 w-24 items-center justify-center">
+                <span aria-hidden="true" className="door-pulse absolute inset-[-12px] rounded-full border border-[#F2A33A]/45" />
+                <div className="flex h-24 w-24 items-center justify-center rounded-full border-4 border-[#F2A33A] bg-gradient-to-br from-[#9D3831] via-[#8E2F2A] to-[#5B1C18] shadow-[0_0_54px_rgba(242,163,58,0.62)]">
+                  <span className="display text-4xl text-[#F6EFE2]">{mesh.me.name.charAt(0).toUpperCase()}</span>
+                </div>
               </div>
-              <h2 className="display mt-6 text-3xl text-[#F6EFE2]">Your Multiverse begins with you</h2>
-              <p className="muted mt-2 text-sm leading-relaxed">
-                Every family member, friend, and loved one you invite gets a glowing ornate doorway around you — holding photos that speak in their own voice.
+
+              {/* Three clickable translucent ghost invite doors */}
+              {[
+                { label: 'Family', color: CIRCLE_COLOR.family, pos: 'left-[4%] top-[8%]', delay: '0s' },
+                { label: 'Friends', color: CIRCLE_COLOR.friends, pos: 'right-[0%] top-[18%]', delay: '0.8s' },
+                { label: 'Others', color: CIRCLE_COLOR.others, pos: 'left-[44%] bottom-[0%] -translate-x-1/2', delay: '1.5s' },
+              ].map((ghost) => (
+                <button
+                  key={ghost.label}
+                  type="button"
+                  onClick={() => navigate('/account')}
+                  style={{ animationDelay: ghost.delay }}
+                  className={`orbit-float group absolute ${ghost.pos} z-20 flex flex-col items-center border-0 bg-transparent p-0`}
+                >
+                  <div
+                    className="flex h-14 w-12 flex-col items-center justify-center rounded-t-[28px] rounded-b-md border border-dashed bg-[#161730]/75 backdrop-blur-sm transition-transform group-hover:scale-110"
+                    style={{
+                      borderColor: `${ghost.color}B3`,
+                      boxShadow: `0 0 22px ${ghost.color}28`,
+                    }}
+                  >
+                    <span className="text-lg font-bold leading-none" style={{ color: ghost.color }}>
+                      +
+                    </span>
+                  </div>
+                  <span className="mt-1 rounded-full border border-[#F6EFE2]/12 bg-[#0E0F22]/85 px-2 py-0.5 text-[10px] font-semibold text-[#F6EFE2]/82">
+                    {ghost.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="relative z-10 mt-6 max-w-lg">
+              <h2 className="display text-balance text-3xl leading-tight text-[#F6EFE2] md:text-4xl">
+                Your Aangan begins with you
+              </h2>
+              <p className="mt-2.5 text-sm leading-relaxed text-[#F6EFE2]/72">
+                Tap any doorway above to invite family or friends. Each loved one gets a glowing portal around you holding photos that speak in their own voice.
               </p>
-              <div className="mt-6 flex flex-wrap justify-center gap-3">
-                <TicketButton label="Invite someone dear" className="max-w-xs" onClick={() => navigate('/account')} />
-                <Link to="/share-memory" className="btn secondary inline-flex items-center">
+              <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+                <TicketButton
+                  label="Invite someone dear"
+                  className="sm:w-56"
+                  onClick={() => navigate('/account')}
+                />
+                <Link
+                  to="/share-memory"
+                  className="inline-flex h-[52px] w-full items-center justify-center rounded-full border border-[#F6EFE2]/24 bg-[#0E0F22]/70 px-6 text-sm font-semibold text-[#F6EFE2] backdrop-blur hover:border-[#F2A33A] sm:w-auto"
+                >
                   Share a speaking photo
                 </Link>
               </div>
@@ -270,10 +378,10 @@ export function AanganScreen() {
           </div>
         )}
 
-        {/* Glamorous Interactive Multiverse Mesh View */}
+        {/* Populated Interactive Multiverse Mesh View */}
         {mesh && mesh.nodes.length > 0 && viewMode === 'mesh' && (
           <div
-            className="relative h-[62dvh] min-h-[420px] w-full overflow-hidden rounded-[28px] border border-[#F2A33A]/28 shadow-[0_28px_80px_rgba(0,0,0,0.65)] md:h-[70dvh]"
+            className="relative h-[62dvh] min-h-[440px] w-full overflow-hidden rounded-[28px] border border-[#F2A33A]/28 shadow-[0_28px_80px_rgba(0,0,0,0.65)] md:h-[70dvh]"
             style={{
               background:
                 'radial-gradient(circle at 50% 50%, rgba(242,163,58,0.16) 0%, rgba(44,31,82,0.55) 28%, rgba(14,15,34,0.96) 64%, #060711 100%)',
@@ -290,12 +398,23 @@ export function AanganScreen() {
               ))}
             </div>
 
-            {/* Subtle glassmorphic zoom / reset HUD */}
+            {/* Hover preview chip for clarity */}
+            {hoveredNode && (
+              <div className="pointer-events-none absolute left-3 top-3 z-20 rounded-2xl border border-[#F2A33A]/35 bg-[#0E0F22]/88 px-3.5 py-2 backdrop-blur-md">
+                <p className="text-xs font-bold text-[#F6EFE2]">{hoveredNode.name}</p>
+                <p className="text-[11px] capitalize text-[#F6EFE2]/65">
+                  {hoveredNode.circle} · {hoveredNode.relation} ·{' '}
+                  {hoveredNode.glow ? `${hoveredNode.glow_count} waiting` : `${hoveredNode.memory_count} photos`}
+                </p>
+              </div>
+            )}
+
+            {/* Glassmorphic zoom / reset HUD */}
             <div className="absolute right-3 top-3 z-20 flex flex-col gap-1.5">
               <button
                 type="button"
                 aria-label="Zoom in"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F6EFE2]/22 bg-[#0E0F22]/75 text-base font-bold backdrop-blur-md hover:border-[#F2A33A]"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F6EFE2]/20 bg-[#0E0F22]/80 text-base font-bold backdrop-blur-md transition-colors hover:border-[#F2A33A]"
                 onClick={() => setZoom((z) => Math.min(2, Number((z + 0.18).toFixed(2))))}
               >
                 +
@@ -303,7 +422,7 @@ export function AanganScreen() {
               <button
                 type="button"
                 aria-label="Zoom out"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F6EFE2]/22 bg-[#0E0F22]/75 text-base font-bold backdrop-blur-md hover:border-[#F2A33A]"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F6EFE2]/20 bg-[#0E0F22]/80 text-base font-bold backdrop-blur-md transition-colors hover:border-[#F2A33A]"
                 onClick={() => setZoom((z) => Math.max(0.42, Number((z - 0.18).toFixed(2))))}
               >
                 −
@@ -311,7 +430,8 @@ export function AanganScreen() {
               <button
                 type="button"
                 aria-label="Center on me"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F6EFE2]/22 bg-[#0E0F22]/75 text-xs font-bold backdrop-blur-md hover:border-[#F2A33A]"
+                title="Center on me"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F6EFE2]/20 bg-[#0E0F22]/80 text-xs font-bold backdrop-blur-md transition-colors hover:border-[#F2A33A]"
                 onClick={() => {
                   setPan({ x: 0, y: 0 })
                   setZoom(0.95)
@@ -375,21 +495,20 @@ export function AanganScreen() {
                     <circle cx="-165" cy="0" r="2.5" fill="#F2A33A" fillOpacity="0.5" />
                   </g>
                   <g className={reduce ? '' : 'astrolabe-spin-rev'}>
-                    <circle r="265" fill="none" stroke="#5E8C6A" strokeOpacity="0.24" strokeWidth="1.2" strokeDasharray="4 12" />
-                    <circle cx="0" cy="-265" r="3" fill="#5E8C6A" fillOpacity="0.65" />
+                    <circle r="265" fill="none" stroke="#6FA980" strokeOpacity="0.25" strokeWidth="1.2" strokeDasharray="4 12" />
+                    <circle cx="0" cy="-265" r="3" fill="#6FA980" fillOpacity="0.65" />
                   </g>
                   <circle r="350" fill="none" stroke="#C8A9E0" strokeOpacity="0.18" strokeWidth="1" strokeDasharray="3 14" />
 
-                  {/* Curved Constellation Threads */}
                   {positioned.map((node) => (
                     <path
                       key={node.id}
                       d={`M 0 0 Q ${node.cx} ${node.cy} ${node.x} ${node.y}`}
                       fill="none"
                       stroke={node.glow ? '#F2A33A' : CIRCLE_COLOR[node.circle]}
-                      strokeOpacity={node.glow ? 0.8 : 0.3}
-                      strokeWidth={node.glow ? 2.4 : 1.25}
-                      filter={node.glow ? 'url(#thread-glow)' : undefined}
+                      strokeOpacity={node.glow || hoveredId === node.id ? 0.85 : 0.3}
+                      strokeWidth={node.glow || hoveredId === node.id ? 2.4 : 1.25}
+                      filter={node.glow || hoveredId === node.id ? 'url(#thread-glow)' : undefined}
                     />
                   ))}
                 </svg>
@@ -407,7 +526,7 @@ export function AanganScreen() {
                       </span>
                     </div>
                   </div>
-                  <p className="mt-2 whitespace-nowrap rounded-full border border-[#F2A33A]/45 bg-[#0E0F22]/90 px-3 py-0.5 text-xs font-bold text-[#F2A33A] backdrop-blur">
+                  <p className="mt-2 whitespace-nowrap rounded-full border border-[#F2A33A]/45 bg-[#0E0F22]/90 px-3 py-0.5 text-xs font-bold text-[#F6B95E] backdrop-blur">
                     {mesh.me.name} · You
                   </p>
                 </div>
@@ -417,8 +536,12 @@ export function AanganScreen() {
                   <motion.button
                     key={node.id}
                     type="button"
-                    whileHover={reduce ? undefined : { scale: 1.1 }}
-                    whileTap={reduce ? undefined : { scale: 0.96 }}
+                    whileHover={reduce ? undefined : { scale: 1.12 }}
+                    whileTap={reduce ? undefined : { scale: 0.95 }}
+                    onMouseEnter={() => setHoveredId(node.id)}
+                    onMouseLeave={() => setHoveredId((prev) => (prev === node.id ? null : prev))}
+                    onFocus={() => setHoveredId(node.id)}
+                    onBlur={() => setHoveredId((prev) => (prev === node.id ? null : prev))}
                     onClick={() => enterDoor({ id: node.id, name: node.name, color: CIRCLE_COLOR[node.circle] })}
                     className="group absolute -translate-x-1/2 -translate-y-1/2 border-0 bg-transparent p-0 text-center"
                     style={{ left: `${node.x}px`, top: `${node.y}px` }}
@@ -441,7 +564,6 @@ export function AanganScreen() {
                             : '0 10px 26px rgba(0,0,0,0.5)',
                         }}
                       >
-                        {/* Miniature brass door center seam & knobs */}
                         <span aria-hidden="true" className="pointer-events-none absolute inset-y-2 left-1/2 w-px -translate-x-1/2 bg-[#F2A33A]/20" />
                         <span
                           className={`display relative z-10 text-[#F6EFE2] ${dense ? 'text-xl' : 'text-3xl'}`}
@@ -449,10 +571,10 @@ export function AanganScreen() {
                         >
                           {node.name.charAt(0).toUpperCase()}
                         </span>
-                        {/* Tiny doorstep diya */}
+                        {/* Flickering doorstep diya */}
                         <span
                           aria-hidden="true"
-                          className="absolute bottom-1.5 h-1.5 w-4 rounded-full"
+                          className={`absolute bottom-1.5 h-1.5 w-4 rounded-full ${node.glow ? 'diya-flicker' : ''}`}
                           style={{
                             backgroundColor: node.glow ? '#F2A33A' : CIRCLE_COLOR[node.circle],
                             opacity: node.glow ? 0.95 : 0.45,
@@ -487,14 +609,14 @@ export function AanganScreen() {
               <p className="rounded-full border border-[#F6EFE2]/14 bg-[#0E0F22]/80 px-3 py-1 text-[11px] text-[#F6EFE2]/75 backdrop-blur-md">
                 Drag to pan · Scroll to zoom · Tap any door to unveil
               </p>
-              <span className="hidden rounded-full border border-[#F2A33A]/35 bg-[#0E0F22]/80 px-3 py-1 text-[11px] text-[#F2A33A] backdrop-blur-md sm:inline-block">
+              <span className="hidden rounded-full border border-[#F2A33A]/35 bg-[#0E0F22]/80 px-3 py-1 text-[11px] text-[#F6B95E] backdrop-blur-md sm:inline-block">
                 Glowing door = unheard waiting
               </span>
             </div>
           </div>
         )}
 
-        {/* Accessible List View Fallback */}
+        {/* Accessible List View */}
         {mesh && mesh.nodes.length > 0 && viewMode === 'list' && (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredNodes.map((node) => (
@@ -505,7 +627,7 @@ export function AanganScreen() {
                 className="flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition-colors hover:border-[#F2A33A]/65"
                 style={{
                   borderColor: node.glow ? 'rgba(242,163,58,0.65)' : 'rgba(246,239,226,0.14)',
-                  backgroundColor: node.glow ? 'rgba(242,163,58,0.1)' : 'rgba(27,28,58,0.78)',
+                  backgroundColor: node.glow ? 'rgba(242,163,58,0.1)' : 'rgba(22,23,48,0.85)',
                 }}
               >
                 <div className="flex items-center gap-3">
@@ -527,14 +649,14 @@ export function AanganScreen() {
                     {node.glow_count} new
                   </span>
                 ) : (
-                  <span className="muted text-xs">{node.memory_count}</span>
+                  <span className="text-xs text-[#F6EFE2]/55">{node.memory_count}</span>
                 )}
               </button>
             ))}
           </div>
         )}
 
-        {voiceNote && <p className="muted text-xs">Heard: “{voiceNote}”</p>}
+        {voiceNote && <p className="text-xs text-[#F6EFE2]/65">Heard: “{voiceNote}”</p>}
 
         {/* Voice command mic button */}
         <button
