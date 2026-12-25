@@ -50,6 +50,55 @@ type HomePayload = {
   unread_notifications: number
 }
 
+function getGreeting() {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
+  return 'Good evening'
+}
+
+function SectionHeading({
+  title,
+  count,
+  tone = 'gold',
+  action,
+}: {
+  title: string
+  count?: number
+  tone?: 'gold' | 'coral' | 'sage' | 'cream'
+  action?: { label: string; to: string }
+}) {
+  const toneClass =
+    tone === 'coral'
+      ? 'text-[#F09A88]'
+      : tone === 'sage'
+        ? 'text-[#96CCA5]'
+        : tone === 'cream'
+          ? 'text-[#F6EFE2]/82'
+          : 'text-[#F6B95E]'
+
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="flex items-center gap-2">
+        <h2 className={`text-[11px] font-bold uppercase tracking-[0.22em] ${toneClass}`}>{title}</h2>
+        {typeof count === 'number' && count > 0 && (
+          <span className="rounded-full bg-[#F6EFE2]/12 px-2 py-0.5 text-[10px] font-bold text-[#F6EFE2]/85">
+            {count}
+          </span>
+        )}
+      </div>
+      {action && (
+        <Link
+          to={action.to}
+          className="text-xs font-semibold text-[#F6EFE2]/70 transition-colors hover:text-[#F6B95E]"
+        >
+          {action.label} →
+        </Link>
+      )}
+    </div>
+  )
+}
+
 export function HomeScreen() {
   const token = useSession((s) => s.token)
   const clear = useSession((s) => s.clear)
@@ -82,30 +131,44 @@ export function HomeScreen() {
     load()
   }, [load])
 
+  const isEmpty =
+    data &&
+    !data.memory_of_the_day &&
+    data.new_memories.length === 0 &&
+    data.interval_stories.length === 0 &&
+    data.processing_stories.length === 0 &&
+    data.completed_stories.length === 0 &&
+    data.questions_for_me.length === 0 &&
+    data.recent_replies.length === 0 &&
+    data.photos.length === 0
+
   return (
     <AppShell unreadCount={data?.unread_notifications || 0}>
-      {/* Calm Header + Single Main Action */}
-      <section className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+      {/* Clean, natural header */}
+      <section className="flex flex-col justify-between gap-4 border-b border-[#F6EFE2]/10 pb-6 md:flex-row md:items-end">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.26em] text-[#F2A33A]">
+          <p className="text-[11px] font-bold uppercase tracking-[0.26em] text-[#F6B95E]">
             {data?.family.name || 'Your Aangan'}
           </p>
-          <h1 className="display mt-1 text-3xl leading-tight md:text-4xl">
-            What needs my heart today{data?.me.name ? `, ${data.me.name}` : ''}?
+          <h1 className="display mt-1.5 text-3xl leading-[1.12] text-[#F6EFE2] md:text-[42px]">
+            {getGreeting()}
+            {data?.me.name ? `, ${data.me.name}` : ''}
           </h1>
-          <p className="muted mt-1 text-sm">Quiet reminders of who has something waiting to share.</p>
+          <p className="mt-1.5 max-w-xl text-sm text-[#F6EFE2]/72 md:text-[15px]">
+            Stories waiting for your ear, and loved ones waiting for a call.
+          </p>
         </div>
-        <div className="flex w-full gap-2 md:w-auto md:shrink-0">
+        <div className="flex w-full shrink-0 gap-2 md:w-auto">
           <TicketButton
             label="Share a memory"
-            className="md:w-52"
+            className="md:w-48"
             onClick={() => navigate('/share-memory')}
           />
         </div>
       </section>
 
       {error && (
-        <div className="dark-card mt-5 flex items-center justify-between gap-3">
+        <div className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-[#C84A3A]/45 bg-[#2A1720]/85 px-4 py-3.5">
           <p className="text-sm text-[#F6EFE2]">{error}</p>
           <button type="button" className="btn secondary !min-h-9 !px-4 !text-xs" onClick={load}>
             Retry
@@ -113,56 +176,184 @@ export function HomeScreen() {
         </div>
       )}
 
-      {!data && !error && <p className="muted mt-10 text-center">Gathering your memories…</p>}
+      {!data && !error && (
+        <div className="mt-8 grid gap-5 md:grid-cols-12">
+          <div className="h-56 animate-pulse rounded-3xl bg-[#1B1C3A]/70 md:col-span-8" />
+          <div className="h-56 animate-pulse rounded-3xl bg-[#1B1C3A]/70 md:col-span-4" />
+        </div>
+      )}
 
-      {data && (
-        <div className="mt-6 grid gap-6 md:grid-cols-12">
+      {/* First-run / Empty State: Clean, inspiring, zero stacked blank boxes */}
+      {data && isEmpty && (
+        <div className="mt-7 grid gap-6">
+          <div className="grid items-stretch gap-6 md:grid-cols-12">
+            {/* Left: Feature Sample Film Card */}
+            <div className="group relative overflow-hidden rounded-3xl border border-[#F2A33A]/30 bg-[#0E0F22] shadow-[0_24px_60px_rgba(0,0,0,0.45)] md:col-span-7">
+              <img
+                src="/sample-wedding.jpg"
+                alt="Vintage sepia wedding scene"
+                className="sepia h-64 w-full object-cover object-[center_32%] opacity-80 transition-transform duration-700 group-hover:scale-[1.03] md:h-full md:min-h-[300px]"
+              />
+              <div
+                className="absolute inset-0 flex flex-col justify-end p-6 md:p-7"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(14,15,34,0.16) 0%, rgba(14,15,34,0.72) 55%, rgba(14,15,34,0.96) 100%)',
+                }}
+              >
+                <span className="text-[11px] font-bold uppercase tracking-[0.26em] text-[#F6B95E]">
+                  Start with a preview
+                </span>
+                <h2 className="display mt-1.5 text-2xl leading-snug text-[#F6EFE2] md:text-3xl">
+                  See how a photo becomes a half-told film
+                </h2>
+                <p className="mt-1.5 max-w-md text-sm text-[#F6EFE2]/78">
+                  Listen to a real voice memory pause at its turning point — then unlock the ending with a call.
+                </p>
+                <div className="mt-5 flex flex-wrap gap-2.5">
+                  <Link
+                    to="/sample"
+                    className="inline-flex h-10 items-center justify-center rounded-full bg-gradient-to-b from-[#F9BE62] to-[#E69329] px-5 text-sm font-bold text-[#0E0F22] shadow transition-transform hover:scale-[1.02]"
+                  >
+                    Play sample film
+                  </Link>
+                  <Link
+                    to="/aangan"
+                    className="inline-flex h-10 items-center justify-center rounded-full border border-[#F6EFE2]/30 bg-[#0E0F22]/60 px-5 text-sm font-semibold text-[#F6EFE2] backdrop-blur hover:border-[#F6B95E]"
+                  >
+                    Explore Aangan
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Clear 3-step Checklist */}
+            <section className="flex flex-col justify-between rounded-3xl border border-[#F6EFE2]/12 bg-[#161730]/88 p-6 md:col-span-5">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#F6B95E]">
+                  Get started in 3 steps
+                </p>
+                <h2 className="display mt-1 text-2xl text-[#F6EFE2]">Build your circle</h2>
+
+                <ol className="mt-5 grid gap-3">
+                  {[
+                    {
+                      num: '01',
+                      title: 'Invite someone dear',
+                      sub: 'Send a private link so family or friends get a door in your Aangan.',
+                      to: '/account',
+                    },
+                    {
+                      num: '02',
+                      title: 'Share a speaking photo',
+                      sub: 'Upload a photograph and record what it means in your voice.',
+                      to: '/share-memory',
+                    },
+                    {
+                      num: '03',
+                      title: 'Talk to unlock endings',
+                      sub: 'Adhoori stories wait at the interval until you share a 60-second call.',
+                      to: '/universe',
+                    },
+                  ].map((step) => (
+                    <li key={step.num}>
+                      <Link
+                        to={step.to}
+                        className="group flex items-start gap-3.5 rounded-2xl border border-[#F6EFE2]/10 bg-[#0E0F22]/55 p-3.5 transition-colors hover:border-[#F2A33A]/45 hover:bg-[#0E0F22]/85"
+                      >
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#F2A33A]/40 bg-[#F2A33A]/12 text-[11px] font-bold text-[#F6B95E]">
+                          {step.num}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-[#F6EFE2] group-hover:text-[#F8C268]">
+                            {step.title}
+                          </p>
+                          <p className="mt-0.5 text-xs leading-relaxed text-[#F6EFE2]/66">{step.sub}</p>
+                        </div>
+                        <span aria-hidden="true" className="mt-0.5 text-sm text-[#F6EFE2]/35 group-hover:text-[#F6B95E]">
+                          →
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </section>
+          </div>
+
+          {/* Quiet summary row explaining what appears here later */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { label: 'Shared with you', value: '0', hint: 'Unheard memories' },
+              { label: 'At the interval', value: '0', hint: 'Waiting for a call' },
+              { label: 'Questions for you', value: '0', hint: 'Asked by family' },
+              { label: 'Replies received', value: '0', hint: 'Voice & reactions' },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="rounded-2xl border border-[#F6EFE2]/10 bg-[#161730]/55 px-4 py-3.5"
+              >
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#F6EFE2]/55">
+                  {stat.label}
+                </p>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="display text-2xl text-[#F6EFE2]/85">{stat.value}</span>
+                  <span className="text-xs text-[#F6EFE2]/48">{stat.hint}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Active / Populated Editorial Hub — items-start prevents stretched gaps */}
+      {data && !isEmpty && (
+        <div className="mt-7 grid items-start gap-7 md:grid-cols-12">
           {/* Left / Main Priority Column */}
-          <div className="grid gap-6 md:col-span-8">
+          <div className="flex flex-col gap-7 md:col-span-8">
             {/* Memory of the Day Glance */}
             {data.memory_of_the_day && (
               <Link
                 to={`/memory/${data.memory_of_the_day.id}`}
-                className="group relative flex overflow-hidden rounded-3xl border border-[#F2A33A]/35 bg-[#0E0F22] shadow-2xl"
+                className="group relative flex overflow-hidden rounded-3xl border border-[#F2A33A]/35 bg-[#0E0F22] shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
               >
                 {data.memory_of_the_day.photo_url && (
                   <img
                     src={data.memory_of_the_day.photo_url}
                     alt={data.memory_of_the_day.title}
-                    className="h-44 w-full object-cover opacity-80 transition-transform duration-500 group-hover:scale-105 md:h-52"
+                    className="h-48 w-full object-cover opacity-82 transition-transform duration-500 group-hover:scale-105 md:h-56"
                   />
                 )}
                 <div
-                  className="absolute inset-0 flex flex-col justify-end p-5"
+                  className="absolute inset-0 flex flex-col justify-end p-5 md:p-6"
                   style={{
-                    background: 'linear-gradient(180deg, rgba(14,15,34,0.12) 0%, rgba(14,15,34,0.92) 85%)',
+                    background:
+                      'linear-gradient(180deg, rgba(14,15,34,0.12) 0%, rgba(14,15,34,0.92) 86%)',
                   }}
                 >
-                  <span className="text-[11px] font-bold uppercase tracking-[0.26em] text-[#F2A33A]">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.26em] text-[#F6B95E]">
                     Memory of the day
                   </span>
                   <h2 className="display mt-1 text-2xl text-[#F6EFE2] md:text-3xl">
                     {data.memory_of_the_day.title || `From ${data.memory_of_the_day.author_name}`}
                   </h2>
-                  <p className="text-xs text-[#F6EFE2]/75">
+                  <p className="mt-0.5 text-xs text-[#F6EFE2]/78">
                     Tap to listen to {data.memory_of_the_day.author_name}’s voice →
                   </p>
                 </div>
               </Link>
             )}
 
-            {/* New Memories Shared With Me */}
+            {/* Shared With You */}
             <section>
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-[0.24em] text-[#F2A33A]">
-                  New memories shared with me
-                </h2>
-                <Link to="/aangan" className="text-xs text-[#F6EFE2]/70 underline">
-                  Open Aangan
-                </Link>
-              </div>
+              <SectionHeading
+                title="Shared with you"
+                count={data.new_memories.length}
+                tone="gold"
+                action={{ label: 'Open Aangan', to: '/aangan' }}
+              />
               {data.new_memories.length > 0 ? (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
                   {data.new_memories.map((m) => (
                     <PosterCard
                       key={m.id}
@@ -174,16 +365,16 @@ export function HomeScreen() {
                   ))}
                 </div>
               ) : (
-                <div className="dark-card flex flex-col justify-between gap-3 border-dashed border-[#F6EFE2]/18 sm:flex-row sm:items-center">
+                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-dashed border-[#F6EFE2]/16 bg-[#161730]/60 px-5 py-4 sm:flex-row sm:items-center">
                   <div>
-                    <p className="text-sm font-semibold text-[#F6EFE2]">No unread speaking photos</p>
-                    <p className="muted mt-0.5 text-xs">
-                      When family or friends record a photo for you, it will glow right here.
+                    <p className="text-sm font-semibold text-[#F6EFE2]">All caught up</p>
+                    <p className="mt-0.5 text-xs text-[#F6EFE2]/65">
+                      New speaking photos from your circle will appear here.
                     </p>
                   </div>
                   <Link
                     to="/share-memory"
-                    className="btn secondary !min-h-9 shrink-0 !px-4 !text-xs inline-flex items-center justify-center"
+                    className="inline-flex h-9 shrink-0 items-center justify-center rounded-full border border-[#F6EFE2]/22 bg-[#0E0F22]/60 px-4 text-xs font-semibold text-[#F6EFE2] hover:border-[#F6B95E]"
                   >
                     + Share one
                   </Link>
@@ -191,13 +382,15 @@ export function HomeScreen() {
               )}
             </section>
 
-            {/* Stories at the Interval (Waiting for a Call) */}
+            {/* Paused at the Interval */}
             <section>
-              <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.24em] text-[#8E2F2A]">
-                At the interval · Waiting for a call
-              </h2>
+              <SectionHeading
+                title="Paused at the interval · Waiting for a call"
+                count={data.interval_stories.length}
+                tone="coral"
+              />
               {data.interval_stories.length > 0 ? (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
                   {data.interval_stories.map((s) => (
                     <PosterCard
                       key={s.id}
@@ -209,107 +402,172 @@ export function HomeScreen() {
                   ))}
                 </div>
               ) : (
-                <div className="dark-card flex flex-col justify-between gap-3 border-dashed border-[#8E2F2A]/40 sm:flex-row sm:items-center">
+                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-dashed border-[#E08672]/35 bg-[#1C1629]/55 px-5 py-4 sm:flex-row sm:items-center">
                   <div>
-                    <p className="text-sm font-semibold text-[#F6EFE2]">No stories paused at an interval</p>
-                    <p className="muted mt-0.5 text-xs">
-                      Half-told stories unlock their ending once you spend 60 seconds together on a call.
+                    <p className="text-sm font-semibold text-[#F6EFE2]">No stories paused right now</p>
+                    <p className="mt-0.5 text-xs text-[#F6EFE2]/65">
+                      Half-told stories unlock their ending after a 60-second call together.
                     </p>
                   </div>
                   <Link
                     to="/sample"
-                    className="btn secondary !min-h-9 shrink-0 !px-4 !text-xs inline-flex items-center justify-center"
+                    className="inline-flex h-9 shrink-0 items-center justify-center rounded-full border border-[#E08672]/40 bg-[#0E0F22]/60 px-4 text-xs font-semibold text-[#F4B3A4] hover:border-[#F4B3A4]"
                   >
-                    Try sample
+                    Sample film
                   </Link>
                 </div>
               )}
             </section>
+
+            {/* Completed Stories (only when present) */}
+            {data.completed_stories.length > 0 && (
+              <section>
+                <SectionHeading
+                  title="Completed films"
+                  count={data.completed_stories.length}
+                  tone="sage"
+                />
+                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
+                  {data.completed_stories.map((s) => (
+                    <PosterCard
+                      key={s.id}
+                      to={`/story/${s.id}`}
+                      photo={s.photo_url}
+                      title={s.title || s.question}
+                      status={s.status}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* Processing Stories (only when present) */}
+            {data.processing_stories.length > 0 && (
+              <section>
+                <SectionHeading
+                  title="Preparing your stories"
+                  count={data.processing_stories.length}
+                  tone="cream"
+                />
+                <div className="grid gap-2.5">
+                  {data.processing_stories.map((s) => (
+                    <Link
+                      key={s.id}
+                      to={`/story/${s.id}`}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-[#F6EFE2]/12 bg-[#161730]/80 px-4 py-3 text-sm hover:border-[#F2A33A]/45"
+                    >
+                      <span className="truncate font-medium text-[#F6EFE2]">{s.title || s.question}</span>
+                      <span className="shrink-0 rounded-full bg-[#F2A33A]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#F6B95E]">
+                        {s.status === 'FAILED' ? 'Retry needed' : 'Editing'}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
 
-          {/* Right / Tasks & Conversations Column */}
-          <div className="grid content-start gap-5 md:col-span-4">
-            {/* Questions Waiting For My Answer */}
-            <section className="dark-card">
-              <h2 className="text-xs font-bold uppercase tracking-[0.24em] text-[#F2A33A]">
-                Questions waiting for you
-              </h2>
+          {/* Right / Side Tasks & Circle Column */}
+          <aside className="flex flex-col gap-5 md:col-span-4">
+            {/* Questions Waiting For You */}
+            <section className="rounded-2xl border border-[#F6EFE2]/12 bg-[#161730]/85 p-5">
+              <SectionHeading
+                title="Questions for you"
+                count={data.questions_for_me.length}
+                tone="gold"
+              />
               {data.questions_for_me.length > 0 ? (
-                <ul className="mt-3 grid gap-2">
+                <ul className="grid gap-2.5">
                   {data.questions_for_me.map((q) => (
                     <li key={q.id}>
                       <Link
                         to={`/story/${q.id}`}
-                        className="block rounded-xl bg-[#0E0F22]/75 px-3 py-2.5 text-sm hover:bg-[#0E0F22]"
+                        className="block rounded-xl border border-[#F6EFE2]/8 bg-[#0E0F22]/75 px-3.5 py-3 text-sm transition-colors hover:border-[#F2A33A]/45"
                       >
                         <p className="font-semibold text-[#F6EFE2]">{q.question}</p>
-                        <p className="mt-0.5 text-xs text-[#F2A33A]">Asked by {q.asker_name}</p>
+                        <p className="mt-1 text-xs text-[#F6B95E]">Asked by {q.asker_name}</p>
                       </Link>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="muted mt-2 text-sm">No unanswered questions right now.</p>
+                <p className="text-sm text-[#F6EFE2]/62">No unanswered questions right now.</p>
               )}
             </section>
 
-            {/* Voice & Text Replies Received */}
-            <section className="dark-card">
-              <h2 className="text-xs font-bold uppercase tracking-[0.24em] text-[#5E8C6A]">
-                Replies received
-              </h2>
+            {/* Replies Received */}
+            <section className="rounded-2xl border border-[#F6EFE2]/12 bg-[#161730]/85 p-5">
+              <SectionHeading
+                title="Replies received"
+                count={data.recent_replies.length}
+                tone="sage"
+              />
               {data.recent_replies.length > 0 ? (
-                <ul className="mt-3 grid gap-2">
+                <ul className="grid gap-2.5">
                   {data.recent_replies.map((r) => (
                     <li key={r.id}>
                       <Link
                         to={r.target_type === 'memory' ? `/memory/${r.target_id}` : `/story/${r.target_id}`}
-                        className="block rounded-xl bg-[#0E0F22]/75 px-3 py-2.5 text-sm hover:bg-[#0E0F22]"
+                        className="block rounded-xl border border-[#F6EFE2]/8 bg-[#0E0F22]/75 px-3.5 py-3 text-sm transition-colors hover:border-[#96CCA5]/45"
                       >
                         <p className="font-semibold text-[#F6EFE2]">
                           {r.author_name}{' '}
                           {r.kind === 'reaction' ? r.reaction : r.kind === 'voice' ? 'sent a voice reply' : 'replied'}
                         </p>
-                        {r.text_content && <p className="muted mt-0.5 line-clamp-1 text-xs">{r.text_content}</p>}
+                        {r.text_content && (
+                          <p className="mt-0.5 line-clamp-1 text-xs text-[#F6EFE2]/62">{r.text_content}</p>
+                        )}
                       </Link>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="muted mt-2 text-sm">Replies from your dearest people will appear here.</p>
+                <p className="text-sm text-[#F6EFE2]/62">Voice replies and reactions will show up here.</p>
               )}
             </section>
 
-            {/* Quick Links: Photos, Invite, Sample */}
-            <section className="dark-card">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-[0.24em] text-[#F6EFE2]/70">
-                  Family photos
-                </h2>
-                <Link to="/account" className="text-xs text-[#F2A33A] underline">
-                  + Invite
-                </Link>
-              </div>
+            {/* Family Photos (strictly photos) */}
+            <section className="rounded-2xl border border-[#F6EFE2]/12 bg-[#161730]/85 p-5">
+              <SectionHeading
+                title="Family photos"
+                count={data.photos.length}
+                tone="cream"
+              />
               {data.photos.length > 0 ? (
-                <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-                  {data.photos.map((p) => (
+                <div className="grid grid-cols-4 gap-2">
+                  {data.photos.slice(0, 8).map((p) => (
                     <Link
                       key={p.id}
                       to={`/photo/${p.id}`}
-                      className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-[#F6EFE2]/20"
+                      className="aspect-square overflow-hidden rounded-xl border border-[#F6EFE2]/18 transition-transform hover:scale-[1.03]"
                     >
                       <img src={p.url} alt="" className="h-full w-full object-cover" />
                     </Link>
                   ))}
                 </div>
               ) : (
-                <p className="muted mt-2 text-sm">Share a photo to tag loved ones and ask a story.</p>
+                <p className="text-sm text-[#F6EFE2]/62">
+                  Tag loved ones on a photo to ask them about the moment.
+                </p>
               )}
-              <Link to="/sample" className="btn secondary mt-4 block text-center !min-h-10 !py-2 !text-xs">
-                Hear the sample film
+            </section>
+
+            {/* Separate, clear Invite Card */}
+            <section className="rounded-2xl border border-[#F2A33A]/25 bg-gradient-to-br from-[#231D3F]/90 to-[#14152B]/90 p-5">
+              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#F6B95E]">
+                Grow your circle
+              </p>
+              <p className="mt-1.5 text-sm leading-relaxed text-[#F6EFE2]/78">
+                Invite family or close friends so they each get a glowing door inside your Aangan.
+              </p>
+              <Link
+                to="/account"
+                className="mt-4 inline-flex h-10 w-full items-center justify-center rounded-full border border-[#F2A33A]/50 bg-[#F2A33A]/12 text-xs font-bold text-[#F8C268] transition-colors hover:bg-[#F2A33A]/22"
+              >
+                + Invite loved ones
               </Link>
             </section>
-          </div>
+          </aside>
         </div>
       )}
     </AppShell>
