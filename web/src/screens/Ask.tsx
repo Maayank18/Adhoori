@@ -13,6 +13,7 @@ type Elder = {
   language: string
   photo_url: string | null
   question_audio_url: string
+  consent_prompt_audio_url?: string
   consent_granted: boolean | null
   follow_up: string | null
 }
@@ -56,12 +57,19 @@ export function AskScreen() {
 
   const consent = async (granted: boolean) => {
     if (!token) return
+    if (granted && !blob) {
+      setError('Please record saying yes before continuing.')
+      return
+    }
     setBusy(true)
+    setError(null)
     try {
       const form = new FormData()
       form.append('granted', String(granted))
       if (blob) form.append('file', blob, 'consent.webm')
       await api(`/ask/${token}/consent`, { form })
+      recorder.reset()
+      setKeptBlob(null)
       load()
     } catch (err) {
       setError(err instanceof Error ? err.message : t.micDenied)
@@ -122,10 +130,36 @@ export function AskScreen() {
       {data.consent_granted === null && (
         <section className="card mt-6">
           <p>{t.consentPrompt}</p>
-          <button className="btn mt-4 w-full" disabled={busy} onClick={() => void consent(true)}>
+          {data.consent_prompt_audio_url && (
+            <audio className="mt-3 w-full" controls src={data.consent_prompt_audio_url} />
+          )}
+          <div className="mt-4 grid gap-3">
+            <button
+              type="button"
+              className="btn secondary w-full !border-[#1B1C3A]/30 !text-[#1B1C3A]"
+              onClick={() => {
+                if (recorder.recording) recorder.stop()
+                else {
+                  recorder.reset()
+                  setKeptBlob(null)
+                  void recorder.start()
+                }
+              }}
+            >
+              {recorder.recording ? t.tapStop : 'Record yes or no'}
+            </button>
+            {recorder.error === 'denied' && <p className="text-[#8E2F2A]">{t.micDenied}</p>}
+            {recorder.url && !recorder.recording && <audio className="w-full" controls src={recorder.url} />}
+          </div>
+          {error && <p className="mt-2 text-[#8E2F2A]">{error}</p>}
+          <button
+            className="btn mt-4 w-full"
+            disabled={busy || recorder.recording || !blob}
+            onClick={() => void consent(true)}
+          >
             {t.consentYes}
           </button>
-          <button className="btn ghost mt-3 w-full" disabled={busy} onClick={() => void consent(false)}>
+          <button className="btn ghost mt-3 w-full" disabled={busy || recorder.recording} onClick={() => void consent(false)}>
             {t.consentNo}
           </button>
         </section>

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     livekit_url: str = ""
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
+    media_secret: str = ""
     app_url: str = "http://localhost:5173"
     api_url: str = "http://localhost:8000"
     mock_ai: bool = True
@@ -39,6 +40,14 @@ class Settings(BaseSettings):
     @property
     def use_supabase(self) -> bool:
         return bool(self.supabase_url and self.supabase_service_key)
+
+    @property
+    def is_demo_mode(self) -> bool:
+        return bool(self.mock_ai or self.mock_calls)
+
+    def validate_startup(self) -> None:
+        if not (self.mock_ai and self.mock_calls) and not self.media_secret.strip():
+            raise RuntimeError("MEDIA_SECRET is required when MOCK_AI or MOCK_CALLS is false.")
 
     @property
     def cors_origins(self) -> list[str]:

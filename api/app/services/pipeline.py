@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from pathlib import Path
 
 from app.config import get_settings
@@ -250,7 +251,7 @@ def _split_text(sentences: list[dict], cut_ms: int, full: str) -> tuple[str, str
 def _store_audio(story_id: str, family_id: str, kind: str, language: str, path: Path) -> None:
     storage = get_storage()
     db = get_db()
-    relative = f"{family_id}/{story_id}/{kind}.wav"
+    relative = f"{family_id}/{story_id}/{kind}-{secrets.token_hex(8)}.wav"
     storage.save(relative, path.read_bytes())
     existing = db.one("select id from audio where story_id = ? and kind = ?", (story_id, kind))
     if existing:

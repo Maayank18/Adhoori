@@ -6,6 +6,8 @@ from typing import Any
 
 from app.config import get_settings
 
+_EPHEMERAL_MEDIA_SECRET = secrets.token_urlsafe(32)
+
 
 def new_token(nbytes: int = 32) -> str:
     return secrets.token_urlsafe(nbytes)
@@ -19,8 +21,34 @@ def tokens_match(token: str, token_hash: str) -> bool:
     return hmac.compare_digest(hash_token(token), token_hash)
 
 
+def _media_secret() -> str:
+    settings = get_settings()
+    if settings.media_secret.strip():
+        return settings.media_secret.strip()
+    if settings.mock_ai and settings.mock_calls:
+        return _EPHEMERAL_MEDIA_SECRET
+    raise RuntimeError("MEDIA_SECRET is required when MOCK_AI or MOCK_CALLS is false.")
+
+
+def is_consent_media_path(path: str) -> bool:
+    normalized = path.replace("\\", "/").lower().strip("/")
+    parts = [p for p in normalized.split("/") if p]
+    if not parts:
+        return False
+    filename = parts[-1]
+    # Block recorded consent audio (e.g. consent.webm, consent-abc123.webm, asker_consent.webm)
+    # while allowing the public static consent prompt narration (consent_prompt*.wav).
+    if filename.startswith("consent_prompt"):
+        return False
+    return (
+        filename.startswith("consent")
+        or filename.startswith("asker_consent")
+        or "consent" in parts[:-1]
+    )
+
+
 def sign_media(path: str, expires_at: int) -> str:
-    secret = get_settings().api_url + get_settings().app_url
+    secret = _media_secret()
     payload = f"{path}:{expires_at}".encode("utf-8")
     return hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
 

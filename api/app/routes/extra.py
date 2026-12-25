@@ -4,7 +4,7 @@ from fastapi.responses import FileResponse
 from app.auth import require_family
 from app.db import get_db, utcnow
 from app.errors import AppError
-from app.security import public_media_url, verify_media
+from app.security import is_consent_media_path, public_media_url, verify_media
 from app.services.sarvam import delete_voice, transcribe_wav, understand_command
 from app.storage import check_audio, get_storage
 from app.config import get_settings
@@ -25,6 +25,10 @@ def health():
 
 @router.get("/media/{path:path}")
 def media(path: str, exp: int, sig: str):
+    if is_consent_media_path(path):
+        raise AppError("forbidden", "Consent recordings are private.", 403)
+    if ".." in path.replace("\\", "/").split("/") or path.startswith("/"):
+        raise AppError("forbidden", "Invalid file path.", 403)
     if not verify_media(path, exp, sig):
         raise AppError("forbidden", "This audio link has expired.", 403)
     storage = get_storage()

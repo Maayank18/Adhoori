@@ -1,15 +1,30 @@
+import secrets
+
 from fastapi import APIRouter, BackgroundTasks, File, Form, UploadFile
 
 from app.auth import elder_link_or_404
-from app.db import get_db, new_id, utcnow
+from app.config import get_settings
+from app.db import dumps, get_db, loads, new_id, utcnow
 from app.errors import AppError
 from app.security import public_media_url
 from app.services.pipeline import process_story
 from app.services.sarvam import speak_narration, translate_text
 from app.storage import check_audio, get_storage
-from app.config import get_settings
 
 router = APIRouter()
+
+CONSENT_PROMPTS = {
+    "hi-IN": "क्या हम आपकी आवाज़ से अनुवाद सुना सकते हैं? हम सिर्फ़ वही बोलेंगे जो आपने कहा।",
+    "ta-IN": "நீங்கள் சொன்னதை மட்டும் மொழிபெயர்த்து உங்கள் குரலில் கேட்கலாமா?",
+    "te-IN": "మీరు చెప్పినదాన్ని మాత్రమే అనువదించి మీ గొంతులో వినిపించవచ్చా?",
+    "bn-IN": "আপনি যা বলেছেন শুধু সেটিই অনুবাদ করে আপনার কণ্ঠে শোনাতে পারি কি?",
+    "mr-IN": "तुम्ही जे म्हणालात फक्त त्याचेच भाषांतर तुमच्या आवाजात ऐकवू शकतो का?",
+    "gu-IN": "તમે જે કહ્યું છે ફક્ત તેનું જ ભાષાંતર તમારા અવાજમાં સંભળાવી શકીએ?",
+    "kn-IN": "ನೀವು ಹೇಳಿದ್ದನ್ನು ಮಾತ್ರ ಅನುವಾದಿಸಿ ನಿಮ್ಮ ಧ್ವನಿಯಲ್ಲಿ ಕೇಳಿಸಬಹುದೇ?",
+    "ml-IN": "നിങ്ങൾ പറഞ്ഞത് മാത്രം വിവർത്തനം ചെയ്ത് നിങ്ങളുടെ ശബ്ദത്തിൽ കേൾപ്പിക്കാമോ?",
+    "pa-IN": "ਕੀ ਅਸੀਂ ਸਿਰਫ਼ ਉਹ ਹੀ ਅਨੁਵਾਦ ਕਰਕੇ ਤੁਹਾਡੀ ਆਵਾਜ਼ ਵਿੱਚ ਸੁਣਾ ਸਕਦੇ ਹਾਂ ਜੋ ਤੁਸੀਂ ਕਿਹਾ?",
+    "en-IN": "May we play a translation in your voice? It will only speak what you said.",
+}
 
 
 def _story_for_token(token: str) -> tuple[dict, dict]:
@@ -27,22 +42,46 @@ def elder_page(token: str):
     asker = db.one("select id, name, language from members where id = ?", (story["asker_id"],))
     teller = db.one("select id, name, language from members where id = ?", (story["teller_id"],))
     photo = db.one("select path from photos where id = ?", (story["photo_id"],))
+    teller_lang = teller["language"] if teller else "hi-IN"
+    asker_lang = asker["language"] if asker else "hi-IN"
     question = story["question"]
-    spoken = question
-    if asker and teller and asker["language"] != teller["language"]:
-        spoken = translate_text(question, asker["language"], teller["language"])
+    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    spoken = pipeline.get("question_translated")
+    if not spoken:
+        if asker and teller and asker_lang != teller_lang:
+            spoken = translate_text(question, asker_lang, teller_lang)
+        else:
+            spoken = question
+        pipeline["question_translated"] = spoken
+        db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story["id"]))
+
     audio_row = db.one("select * from audio where story_id = ? and kind = ?", (story["id"], "question"))
     if not audio_row:
         settings = get_settings()
         dest = settings.data_dir / "work" / story["id"] / "question.wav"
-        speak_narration(spoken, teller["language"] if teller else "hi-IN", dest)
-        path = f"{story['family_id']}/{story['id']}/question.wav"
+        speak_narration(spoken, teller_lang, dest)
+        path = f"{story['family_id']}/{story['id']}/question-{secrets.token_hex(8)}.wav"
         get_storage().save(path, dest.read_bytes())
         db.execute(
             "insert into audio (id, story_id, kind, language, path, created_at) values (?, ?, ?, ?, ?, ?)",
-            (new_id(), story["id"], "question", teller["language"] if teller else "hi-IN", path, utcnow()),
+            (new_id(), story["id"], "question", teller_lang, path, utcnow()),
         )
         audio_row = {"path": path}
+
+    consent_prompt_row = db.one("select * from audio where story_id = ? and kind = ?", (story["id"], "consent_prompt"))
+    if not consent_prompt_row:
+        settings = get_settings()
+        prompt_text = CONSENT_PROMPTS.get(teller_lang, CONSENT_PROMPTS["hi-IN"])
+        dest = settings.data_dir / "work" / story["id"] / "consent_prompt.wav"
+        speak_narration(prompt_text, teller_lang, dest)
+        path = f"{story['family_id']}/{story['id']}/consent_prompt-{secrets.token_hex(8)}.wav"
+        get_storage().save(path, dest.read_bytes())
+        db.execute(
+            "insert into audio (id, story_id, kind, language, path, created_at) values (?, ?, ?, ?, ?, ?)",
+            (new_id(), story["id"], "consent_prompt", teller_lang, path, utcnow()),
+        )
+        consent_prompt_row = {"path": path}
+
     consent = db.one("select granted from consents where story_id = ? order by created_at desc", (story["id"],))
     return {
         "story_id": story["id"],
@@ -51,9 +90,10 @@ def elder_page(token: str):
         "question_original": question,
         "asker_name": asker["name"] if asker else "",
         "teller_name": teller["name"] if teller else "",
-        "language": teller["language"] if teller else "hi-IN",
+        "language": teller_lang,
         "photo_url": public_media_url(photo["path"]) if photo else None,
         "question_audio_url": public_media_url(audio_row["path"]),
+        "consent_prompt_audio_url": public_media_url(consent_prompt_row["path"]),
         "consent_granted": None if not consent else bool(consent["granted"]),
         "follow_up": story["follow_up"],
     }
@@ -67,11 +107,18 @@ async def save_consent(
 ):
     _, story = _story_for_token(token)
     path = None
+    if granted and file is None:
+        raise AppError("consent_audio_required", "Please record your spoken permission before choosing Yes.", 400)
     if file is not None:
         data = await file.read()
         check_audio(len(data))
-        path = f"{story['family_id']}/{story['id']}/consent.webm"
+        suffix = "webm"
+        if file.filename and "." in file.filename:
+            suffix = file.filename.rsplit(".", 1)[-1][:8]
+        path = f"{story['family_id']}/{story['id']}/consent-{secrets.token_hex(8)}.{suffix}"
         get_storage().save(path, data)
+    elif granted:
+        raise AppError("consent_audio_required", "Please record your spoken permission before choosing Yes.", 400)
     get_db().execute(
         "insert into consents (id, member_id, story_id, granted, audio_path, created_at) values (?, ?, ?, ?, ?, ?)",
         (new_id(), story["teller_id"], story["id"], 1 if granted else 0, path, utcnow()),
@@ -89,7 +136,7 @@ async def upload_answer(token: str, background: BackgroundTasks, file: UploadFil
     suffix = "webm"
     if file.filename and "." in file.filename:
         suffix = file.filename.rsplit(".", 1)[-1][:8]
-    path = f"{story['family_id']}/{story['id']}/original.{suffix}"
+    path = f"{story['family_id']}/{story['id']}/original-{secrets.token_hex(8)}.{suffix}"
     get_storage().save(path, data)
     db = get_db()
     existing = db.one("select id from audio where story_id = ? and kind = ?", (story["id"], "original"))
