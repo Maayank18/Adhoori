@@ -177,7 +177,7 @@ def _find_sample_asset(fixtures_dir: Path, stem: str) -> Path | None:
 @router.get("/sample")
 def sample_story():
     from app.fixtures.sample import SAMPLE_STORY
-    from app.services.audio import write_tone_wav
+    from app.services.audio import compute_peaks, write_tone_wav
 
     settings = get_settings()
     storage = get_storage()
@@ -194,6 +194,7 @@ def sample_story():
         p1_key = f"sample/{real_part1.name}"
         if not storage.exists(p1_key):
             storage.save(p1_key, real_part1.read_bytes())
+        p1_peaks_path = real_part1
     else:
         p1_key = "sample/part1.wav"
         local_p1 = folder / "part1.wav"
@@ -201,11 +202,13 @@ def sample_story():
             write_tone_wav(local_p1, seconds=8, freq=196)
         if not storage.exists(p1_key):
             storage.save(p1_key, local_p1.read_bytes())
+        p1_peaks_path = local_p1
 
     if real_part2:
         p2_key = f"sample/{real_part2.name}"
         if not storage.exists(p2_key):
             storage.save(p2_key, real_part2.read_bytes())
+        p2_peaks_path = real_part2
     else:
         p2_key = "sample/part2.wav"
         local_p2 = folder / "part2.wav"
@@ -213,13 +216,16 @@ def sample_story():
             write_tone_wav(local_p2, seconds=5, freq=247)
         if not storage.exists(p2_key):
             storage.save(p2_key, local_p2.read_bytes())
+        p2_peaks_path = local_p2
 
     original_url = None
+    orig_peaks: list[float] = []
     if real_original:
         orig_key = f"sample/{real_original.name}"
         if not storage.exists(orig_key):
             storage.save(orig_key, real_original.read_bytes())
         original_url = public_media_url(orig_key)
+        orig_peaks = compute_peaks(real_original, bars=64)
 
     return {
         "title": SAMPLE_STORY["title"],
@@ -232,6 +238,11 @@ def sample_story():
         "part1_url": public_media_url(p1_key),
         "part2_url": public_media_url(p2_key),
         "original_url": original_url,
+        "peaks": {
+            "part1": compute_peaks(p1_peaks_path, bars=64),
+            "part2": compute_peaks(p2_peaks_path, bars=64),
+            "original": orig_peaks,
+        },
         "using_real_audio": using_real_audio,
         "photo_url": "/sample-wedding.jpg",
     }

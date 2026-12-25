@@ -19,6 +19,7 @@ type Sample = {
   part1_url: string
   part2_url?: string
   original_url?: string | null
+  peaks?: { part1?: number[]; part2?: number[]; original?: number[] }
   using_real_audio?: boolean
   photo_url: string
 }
@@ -182,7 +183,13 @@ export function SampleScreen() {
         {/* Compact Status Row */}
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <span className="translated-label">
-            {showOriginal ? 'Original voice' : unlocked ? 'Unlocked · Simulated' : 'Sample preview'}
+            {showOriginal
+              ? 'Original Tamil · Bulbul v4'
+              : unlocked
+                ? 'Second half · Unlocked (simulated)'
+                : sample.using_real_audio
+                  ? 'Hindi narration · Bulbul v4'
+                  : 'Sample preview'}
           </span>
           {sample.using_real_audio === false && (
             <button
@@ -217,6 +224,13 @@ export function SampleScreen() {
         <div className="mt-4">
           <ReelPlayer
             src={audioSrc}
+            peaks={
+              showOriginal && sample.original_url
+                ? sample.peaks?.original
+                : unlocked
+                  ? sample.peaks?.part2
+                  : sample.peaks?.part1
+            }
             cues={cues}
             autoPlay={unlocked}
             onDuration={(d) => setDuration(d)}

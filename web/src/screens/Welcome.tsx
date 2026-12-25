@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import { LANGUAGES } from '../app/i18n'
 import { Curtains } from '../components/cinema/Curtains'
 import { FilmFrame } from '../components/cinema/FilmFrame'
+import { LetterboxUploadOverlay } from '../components/cinema/LetterboxUploadOverlay'
 import { PosterCard } from '../components/cinema/PosterCard'
 import { Projector } from '../components/cinema/Projector'
 import { TicketButton } from '../components/cinema/TicketButton'
@@ -30,6 +31,7 @@ export function Welcome() {
   const [language, setLanguage] = useState('hi-IN')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [uploadPreview, setUploadPreview] = useState<string | null>(null)
   const [me, setMe] = useState<Me | null>(null)
 
   useEffect(() => {
@@ -81,17 +83,27 @@ export function Welcome() {
 
   const upload = async (file: File) => {
     if (!session.token) return
+    const preview = URL.createObjectURL(file)
+    setUploadPreview(preview)
     setBusy(true)
     setError(null)
+    const startedAt = Date.now()
     try {
       const form = new FormData()
       form.append('file', file)
       const photo = await api<{ id: string }>('/photos', { token: session.token, form })
+      // Let the magical letterbox-drop animation finish smoothly before navigating.
+      const minAnimMs = reduce ? 350 : 1750
+      const elapsed = Date.now() - startedAt
+      if (elapsed < minAnimMs) {
+        await new Promise((resolve) => window.setTimeout(resolve, minAnimMs - elapsed))
+      }
       navigate(`/photo/${photo.id}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not upload that photo.')
-    } finally {
       setBusy(false)
+      setUploadPreview(null)
+      URL.revokeObjectURL(preview)
     }
   }
 
@@ -105,6 +117,7 @@ export function Welcome() {
 
     return (
       <FilmFrame>
+        <LetterboxUploadOverlay open={Boolean(uploadPreview)} previewUrl={uploadPreview} />
         <main className="screen pb-16 pt-8">
           <header className="flex items-center justify-between gap-2">
             <div>

@@ -235,6 +235,8 @@ def speak_narration(text: str, language: str, dest: Path, family_id: str | None 
         model="bulbul:v4-flash",
         speaker=speaker,
         speech_sample_rate=16000,
+        output_audio_codec="wav",
+        enable_cached_responses=True,
     )
     dest.write_bytes(base64.b64decode(response.audios[0]))
     return dest
