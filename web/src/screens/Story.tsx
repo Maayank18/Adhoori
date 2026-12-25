@@ -390,7 +390,15 @@ export function StoryScreen() {
                       className="h-72 w-full"
                     />
                   )}
-                  <div className="pointer-events-none absolute inset-x-0 bottom-3">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 rounded-b-[22px]"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, transparent 0%, rgba(14, 15, 34, 0.72) 55%, rgba(14, 15, 34, 0.94) 100%)',
+                    }}
+                  />
+                  <div className="pointer-events-none absolute inset-x-0 bottom-3.5">
                     <Subtitle
                       cue={
                         phase === 'silence'

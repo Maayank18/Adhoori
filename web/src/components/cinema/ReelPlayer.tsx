@@ -15,6 +15,7 @@ type Props = {
   cues?: SubtitleCue[]
   autoPlay?: boolean
   onCue?: (cue: SubtitleCue | null, index: number) => void
+  onDuration?: (seconds: number) => void
   onEnded?: () => void
   onError?: () => void
   onPlayingChange?: (playing: boolean) => void
@@ -29,7 +30,7 @@ function fmtTime(sec: number): string {
 }
 
 export const ReelPlayer = forwardRef<ReelPlayerHandle, Props>(function ReelPlayer(
-  { src, peaks, cues = [], autoPlay = false, onCue, onEnded, onError, onPlayingChange, onControlsToggle },
+  { src, peaks, cues = [], autoPlay = false, onCue, onDuration, onEnded, onError, onPlayingChange, onControlsToggle },
   ref,
 ) {
   const audioRef = useRef<HTMLAudioElement>(null)
@@ -116,11 +117,18 @@ export const ReelPlayer = forwardRef<ReelPlayerHandle, Props>(function ReelPlaye
           setPlaying(false)
           onPlayingChange?.(false)
         }}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration || 0
+          setDuration(d)
+          if (d > 0) onDuration?.(d)
+        }}
         onTimeUpdate={(e) => {
           const t = e.currentTarget.currentTime
           setCurrent(t)
-          if (e.currentTarget.duration) setDuration(e.currentTarget.duration)
+          if (e.currentTarget.duration && e.currentTarget.duration !== duration) {
+            setDuration(e.currentTarget.duration)
+            onDuration?.(e.currentTarget.duration)
+          }
           emitCue(t)
         }}
         onEnded={() => {

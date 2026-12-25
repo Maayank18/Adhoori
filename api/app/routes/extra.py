@@ -199,5 +199,5 @@ def sample_story():
         "part2_url": public_media_url(p2_key),
         "original_url": original_url,
         "using_real_audio": using_real_audio,
-        "photo_url": "/sample-wedding.svg",
+        "photo_url": "/sample-wedding.jpg",
     }

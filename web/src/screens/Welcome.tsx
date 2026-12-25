@@ -297,9 +297,9 @@ export function Welcome() {
               animate={{ opacity: 1 }}
             >
               <img
-                src="/sample-wedding.svg"
+                src="/sample-wedding.jpg"
                 alt="Sepia wedding photograph"
-                className="sepia h-60 w-full object-cover transition-all duration-700"
+                className="sepia h-64 w-full object-cover object-[center_35%] transition-all duration-700"
                 style={{
                   filter:
                     trailerScene === 0

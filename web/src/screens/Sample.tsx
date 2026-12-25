@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import { Curtains } from '../components/cinema/Curtains'
@@ -23,15 +23,40 @@ type Sample = {
   photo_url: string
 }
 
+function splitSentences(text: string): string[] {
+  return (text || '')
+    .split(/(?<=[।.!?؟])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+}
+
+function buildTimedCues(text: string, totalDuration: number): SubtitleCue[] {
+  const parts = splitSentences(text)
+  if (!parts.length) return []
+  const dur = Math.max(totalDuration, parts.length * 1.4)
+  const totalChars = parts.reduce((sum, s) => sum + Math.max(1, s.length), 0)
+  let cursor = 0
+  return parts.map((sentence, idx) => {
+    const share = (Math.max(1, sentence.length) / totalChars) * dur
+    const end = idx === parts.length - 1 ? dur : cursor + share
+    const cue = { text: sentence, start: cursor, end }
+    cursor = end
+    return cue
+  })
+}
+
 export function SampleScreen() {
   const reduce = useReducedMotion()
   const [sample, setSample] = useState<Sample | null>(null)
   const [cue, setCue] = useState<SubtitleCue | null>(null)
+  const [cueIndex, setCueIndex] = useState(-1)
+  const [duration, setDuration] = useState(8)
   const [cliff, setCliff] = useState(false)
   const [simCalling, setSimCalling] = useState(false)
   const [simSeconds, setSimSeconds] = useState(0)
   const [unlocked, setUnlocked] = useState(false)
   const [showOriginal, setShowOriginal] = useState(false)
+  const [showAudioNote, setShowAudioNote] = useState(false)
 
   useEffect(() => {
     api<Sample>('/sample').then(setSample).catch(() => setSample(null))
@@ -46,6 +71,8 @@ export function SampleScreen() {
           setSimCalling(false)
           setUnlocked(true)
           setCliff(false)
+          setCue(null)
+          setCueIndex(-1)
           return 60
         }
         return next
@@ -53,6 +80,11 @@ export function SampleScreen() {
     }, 550)
     return () => window.clearInterval(timer)
   }, [simCalling])
+
+  const part1Sentences = useMemo(() => splitSentences(sample?.transcript_part1 || ''), [sample?.transcript_part1])
+  const part2Sentences = useMemo(() => splitSentences(sample?.transcript_part2 || ''), [sample?.transcript_part2])
+  const activeText = unlocked ? sample?.transcript_part2 || '' : sample?.transcript_part1 || ''
+  const cues = useMemo(() => buildTimedCues(activeText, duration), [activeText, duration])
 
   if (!sample) {
     return (
@@ -71,53 +103,76 @@ export function SampleScreen() {
         ? sample.part2_url
         : sample.part1_url
 
-  const cueText = unlocked ? sample.transcript_part2 : sample.transcript_part1
-  const cues: SubtitleCue[] = cueText
-    ? [{ text: cueText, start: 0, end: 60 }]
-    : []
+  const activeCue = cue || (cues.length > 0 ? cues[0] : null)
 
   const replay = () => {
     setCliff(false)
     setUnlocked(false)
     setShowOriginal(false)
     setSimSeconds(0)
+    setCue(null)
+    setCueIndex(-1)
   }
 
   return (
     <FilmFrame letterbox>
-      <main className="screen pb-14">
+      <main className="screen pb-16 pt-10">
         <div className="mb-3 flex items-center justify-between">
-          <Link to="/" className="muted text-sm">
+          <Link to="/" className="muted text-sm hover:text-[#F6EFE2]">
             ← Back
           </Link>
-          <span className="text-xs uppercase tracking-[0.22em] text-[#F2A33A]">Sample film</span>
+          <span className="text-[11px] font-bold uppercase tracking-[0.26em] text-[#F2A33A]">
+            Sample Film
+          </span>
         </div>
 
-        <div className="relative overflow-hidden rounded-[22px]">
+        {/* Cinematic Photo Frame with soft scrim & single-sentence subtitle */}
+        <div className="relative aspect-[4/3] overflow-hidden rounded-[22px] border border-[#F2A33A]/30 bg-[#0E0F22] shadow-2xl">
           <img
             src={sample.photo_url}
             alt={sample.title}
-            className={`h-64 w-full object-cover ${unlocked ? '' : 'sepia'}`}
+            className={`h-full w-full object-cover object-[center_35%] transition-all duration-1000 ${unlocked ? '' : 'sepia'}`}
           />
-          <div className="pointer-events-none absolute inset-x-0 bottom-3">
-            <Subtitle cue={cue} />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5"
+            style={{
+              background: 'linear-gradient(180deg, transparent 0%, rgba(14, 15, 34, 0.72) 55%, rgba(14, 15, 34, 0.94) 100%)',
+            }}
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-3.5">
+            <Subtitle cue={activeCue} />
+          </div>
+          <span className="absolute left-3 top-3 rounded-full bg-[#0E0F22]/75 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] text-[#F2A33A] backdrop-blur-sm">
+            {unlocked ? 'Second half' : 'Part 1'}
+          </span>
+        </div>
+
+        {/* Title & Question Header */}
+        <div className="mt-5 flex items-start justify-between gap-3">
+          <div>
+            <h1 className="display text-[36px] leading-none text-[#F6EFE2]">{sample.title}</h1>
+            <p className="mt-2 text-sm text-[#F6EFE2]/75">
+              <span className="font-semibold text-[#F2A33A]">{sample.asker_name || 'Riya'} asks:</span>{' '}
+              {sample.question}
+            </p>
           </div>
         </div>
 
-        <h1 className="display mt-4 text-3xl">{sample.title}</h1>
-        <p className="muted mt-1 text-sm">{sample.question}</p>
-
-        {sample.using_real_audio === false && (
-          <p className="mt-3 rounded-xl border border-[#F2A33A]/40 bg-[#F2A33A]/10 px-3 py-2 text-xs text-[#F6EFE2]">
-            Placeholder tones active until consented recordings are committed to{' '}
-            <code>api/app/fixtures/sample_audio/</code>.
-          </p>
-        )}
-
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        {/* Compact Status Row */}
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <span className="translated-label">
-            {showOriginal ? 'Original voice' : unlocked ? 'Second half unlocked (simulated)' : 'Sample trailer'}
+            {showOriginal ? 'Original voice' : unlocked ? 'Unlocked · Simulated' : 'Sample preview'}
           </span>
+          {sample.using_real_audio === false && (
+            <button
+              type="button"
+              onClick={() => setShowAudioNote((v) => !v)}
+              className="rounded-full border border-[#F6EFE2]/20 bg-[#1B1C3A]/80 px-2.5 py-1 text-[11px] font-semibold text-[#F6EFE2]/80"
+            >
+              {showAudioNote ? 'Hide note' : 'No voice? Why'}
+            </button>
+          )}
           {sample.original_url && (
             <button
               type="button"
@@ -129,20 +184,103 @@ export function SampleScreen() {
           )}
         </div>
 
+        {sample.using_real_audio === false && showAudioNote && (
+          <p className="mt-2.5 rounded-xl border border-[#F2A33A]/30 bg-[#1B1C3A]/90 px-3.5 py-2.5 text-xs leading-relaxed text-[#F6EFE2]/85">
+            Local mock mode plays a quiet placeholder tone instead of speech. Add consented recordings (
+            <code className="text-[#F2A33A]">part1.wav</code>, <code className="text-[#F2A33A]">part2.wav</code>) to{' '}
+            <code className="text-[#F2A33A]">api/app/fixtures/sample_audio/</code>, or configure{' '}
+            <code className="text-[#F2A33A]">SARVAM_API_KEY</code> and set <code className="text-[#F2A33A]">MOCK_AI=false</code>.
+          </p>
+        )}
+
+        {/* Film-strip Reel Player */}
         <div className="mt-4">
           <ReelPlayer
             src={audioSrc}
             cues={cues}
-            onCue={(c) => setCue(c)}
+            onDuration={(d) => setDuration(d)}
+            onCue={(c, idx) => {
+              setCue(c)
+              if (idx >= 0) setCueIndex(idx)
+            }}
             onEnded={() => {
               if (!unlocked) setCliff(true)
             }}
           />
         </div>
 
-        <p className="mt-4 text-base leading-relaxed text-[#F6EFE2]/90">
-          {unlocked ? `${sample.transcript_part1} ${sample.transcript_part2}` : sample.transcript_part1}
-        </p>
+        {/* Heirloom Cream Letter Card */}
+        <article className="relative mt-6 overflow-hidden rounded-[22px] bg-[#F6EFE2] p-5 text-[#241C16] shadow-2xl">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-2.5 rounded-[16px] border border-[#8E2F2A]/22"
+          />
+          <div className="relative px-2 py-1">
+            <div className="mb-3 flex items-center justify-between border-b border-[#241C16]/12 pb-2.5">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#8E2F2A] text-xs font-bold text-[#F6EFE2] shadow-sm">
+                  अ
+                </span>
+                <span className="text-xs font-bold uppercase tracking-[0.18em] text-[#8E2F2A]">
+                  From {sample.teller_name}’s voice
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-[#241C16]/55">
+                {unlocked ? 'Complete letter' : 'Half letter'}
+              </span>
+            </div>
+
+            <div className="space-y-1.5 text-[18px] leading-[1.75]">
+              {part1Sentences.map((sentence, idx) => {
+                const isActive = !unlocked && idx === cueIndex
+                return (
+                  <p
+                    key={idx}
+                    className={`rounded-lg px-2 py-0.5 transition-colors duration-200 ${
+                      isActive ? 'bg-[#F2A33A]/28 font-semibold text-[#1B1C3A]' : 'text-[#241C16]/90'
+                    }`}
+                  >
+                    {sentence}
+                  </p>
+                )
+              })}
+            </div>
+
+            {unlocked ? (
+              <motion.div
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mt-4 space-y-1.5 border-t border-dashed border-[#5E8C6A]/50 pt-4 text-[18px] leading-[1.75]"
+              >
+                <p className="mb-2 px-2 text-[11px] font-bold uppercase tracking-[0.2em] text-[#5E8C6A]">
+                  Unlocked ending (simulated)
+                </p>
+                {part2Sentences.map((sentence, idx) => {
+                  const isActive = unlocked && idx === cueIndex
+                  return (
+                    <p
+                      key={idx}
+                      className={`rounded-lg px-2 py-0.5 transition-colors duration-200 ${
+                        isActive ? 'bg-[#5E8C6A]/22 font-semibold text-[#1B1C3A]' : 'text-[#241C16]'
+                      }`}
+                    >
+                      {sentence}
+                    </p>
+                  )
+                })}
+              </motion.div>
+            ) : (
+              <div className="mt-4 rounded-xl border border-dashed border-[#8E2F2A]/40 bg-[#8E2F2A]/[0.06] px-4 py-3 text-center">
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#8E2F2A]">
+                  Sealed · कहानी अभी बाकी है
+                </p>
+                <p className="mt-1 text-xs text-[#241C16]/70">
+                  The rest of this letter opens after a 60-second call.
+                </p>
+              </div>
+            )}
+          </div>
+        </article>
 
         {!unlocked && !cliff && (
           <TicketButton
