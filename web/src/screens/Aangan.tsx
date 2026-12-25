@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { useRecorder } from '../audio/useRecorder'
+import { BottomNav } from '../components/cinema/BottomNav'
 import { FilmFrame } from '../components/cinema/FilmFrame'
 import { PosterCard } from '../components/cinema/PosterCard'
 import { Sheet } from '../components/cinema/Sheet'
@@ -111,7 +112,7 @@ export function AanganScreen() {
 
   return (
     <FilmFrame>
-      <main className="screen relative pb-28">
+      <main className="screen relative pb-40">
         <Link to="/" className="muted text-sm">
           ← Back
         </Link>
@@ -189,7 +190,7 @@ export function AanganScreen() {
         <button
           type="button"
           aria-label={recorder.recording ? 'Stop voice command' : 'Speak a command'}
-          className="fixed bottom-6 right-5 z-30 flex h-16 w-16 items-center justify-center rounded-full bg-[#F2A33A] text-2xl text-[#0E0F22] shadow-2xl"
+          className="fixed bottom-24 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#F2A33A] text-2xl text-[#0E0F22] shadow-2xl"
           onClick={() => void listen()}
         >
           {recorder.recording ? '■' : '🎤'}
@@ -235,6 +236,7 @@ export function AanganScreen() {
           </div>
         </Sheet>
       </main>
+      <BottomNav />
     </FilmFrame>
   )
 }
