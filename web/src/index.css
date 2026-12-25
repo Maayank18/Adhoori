@@ -265,6 +265,55 @@ button {
   animation: kb-zoom 18s linear forwards;
 }
 
+@keyframes astrolabe-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.astrolabe-spin {
+  animation: astrolabe-spin 110s linear infinite;
+}
+
+.astrolabe-spin-rev {
+  animation: astrolabe-spin 140s linear infinite reverse;
+}
+
+@keyframes star-twinkle {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.2);
+  }
+}
+
+.star-twinkle {
+  animation: star-twinkle 4.2s ease-in-out infinite;
+}
+
+@keyframes door-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+.door-pulse {
+  animation: door-pulse 2.6s ease-in-out infinite;
+}
+
 @media (max-width: 360px) {
   .screen {
     padding: 16px 12px 28px;
@@ -274,7 +323,11 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .ken-burns,
   .reel-spin,
-  .dust-dot {
+  .dust-dot,
+  .astrolabe-spin,
+  .astrolabe-spin-rev,
+  .star-twinkle,
+  .door-pulse {
     animation: none !important;
   }
   * {
