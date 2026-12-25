@@ -53,11 +53,14 @@ Open http://localhost:5173.
 See `api/.env.example`.
 
 - `SARVAM_API_KEY`
-- `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`
+- `MEDIA_SECRET` (required whenever `MOCK_AI` or `MOCK_CALLS` is `false`; generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"`)
+- `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, and `SUPABASE_STORAGE_BUCKET` (optional; defaults to `adhoori` for durable object storage)
 - `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`
 - `APP_URL` and `API_URL`
 
-Apply `api/sql/schema.sql` in Supabase. Row Level Security is enabled and no public policies are created. The API uses the service role.
+Apply `api/sql/schema.sql` in Supabase if migrating Postgres. Row Level Security is enabled and no public policies are created. The API uses the service role.
+
+In LiveKit Cloud, configure a webhook pointing to `https://<your-api-domain>/webhooks/livekit` so call join/leave events update the 60-second unlock timer.
 
 ## Tests
 

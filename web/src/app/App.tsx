@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Route, Routes } from 'react-router-dom'
+import { DemoBadge } from '../components/DemoBadge'
 import { AanganScreen } from '../screens/Aangan'
 import { AskScreen } from '../screens/Ask'
 import { CallScreen } from '../screens/Call'
@@ -16,15 +17,18 @@ export default function App() {
   }, [hydrate])
 
   return (
-    <Routes>
-      <Route path="/" element={<Welcome />} />
-      <Route path="/photo/:id" element={<PhotoScreen />} />
-      <Route path="/ask/:token" element={<AskScreen />} />
-      <Route path="/ask/:token/call" element={<CallScreen elder />} />
-      <Route path="/story/:id" element={<StoryScreen />} />
-      <Route path="/story/:id/call" element={<CallScreen />} />
-      <Route path="/aangan" element={<AanganScreen />} />
-      <Route path="/sample" element={<SampleScreen />} />
-    </Routes>
+    <>
+      <DemoBadge />
+      <Routes>
+        <Route path="/" element={<Welcome />} />
+        <Route path="/photo/:id" element={<PhotoScreen />} />
+        <Route path="/ask/:token" element={<AskScreen />} />
+        <Route path="/ask/:token/call" element={<CallScreen elder />} />
+        <Route path="/story/:id" element={<StoryScreen />} />
+        <Route path="/story/:id/call" element={<CallScreen />} />
+        <Route path="/aangan" element={<AanganScreen />} />
+        <Route path="/sample" element={<SampleScreen />} />
+      </Routes>
+    </>
   )
 }

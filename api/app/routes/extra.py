@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, File, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from app.auth import require_family
 from app.db import get_db, utcnow
@@ -19,7 +19,9 @@ def health():
         "ok": True,
         "mock_ai": settings.mock_ai,
         "mock_calls": settings.mock_calls,
-        "storage": "local" if not settings.use_supabase else "supabase-ready",
+        "demo_mode": settings.is_demo_mode,
+        "storage": "supabase" if settings.use_supabase else "local",
+        "database": "sqlite",
     }
 
 
@@ -32,6 +34,9 @@ def media(path: str, exp: int, sig: str):
     if not verify_media(path, exp, sig):
         raise AppError("forbidden", "This audio link has expired.", 403)
     storage = get_storage()
+    if get_settings().use_supabase:
+        data = storage.read(path)
+        return Response(content=data, media_type=storage.content_type(path))
     file_path = storage.resolve(path)
     if not file_path.exists():
         raise AppError("not_found", "File not found.", 404)

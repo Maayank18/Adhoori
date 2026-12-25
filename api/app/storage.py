@@ -28,6 +28,12 @@ class Storage:
             raise AppError("not_found", "File not found", 404)
         return path.read_bytes()
 
+    def exists(self, relative: str) -> bool:
+        try:
+            return self.resolve(relative).exists()
+        except AppError:
+            return False
+
     def resolve(self, relative: str) -> Path:
         path = (self.root / relative).resolve()
         if not str(path).startswith(str(self.root.resolve())):
@@ -46,13 +52,75 @@ class Storage:
         return guessed or "application/octet-stream"
 
 
+class SupabaseStorage(Storage):
+    """Durable object storage backed by Supabase Storage."""
+
+    def __init__(self) -> None:
+        settings = get_settings()
+        from supabase import create_client
+
+        self.bucket = settings.supabase_storage_bucket or "adhoori"
+        self.client = create_client(settings.supabase_url, settings.supabase_service_key)
+        self.store = self.client.storage.from_(self.bucket)
+        # Keep local root available for any non-remote helper callers.
+        self.root = settings.data_dir / "files"
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _clean(self, relative: str) -> str:
+        cleaned = relative.replace("\\", "/").lstrip("/")
+        if ".." in cleaned.split("/"):
+            raise AppError("forbidden", "Invalid file path", 403)
+        return cleaned
+
+    def save(self, relative: str, data: bytes) -> str:
+        key = self._clean(relative)
+        self.store.upload(
+            key,
+            data,
+            file_options={"content-type": self.content_type(key), "upsert": "true"},
+        )
+        return key
+
+    def read(self, relative: str) -> bytes:
+        key = self._clean(relative)
+        try:
+            data = self.store.download(key)
+        except Exception as exc:  # noqa: BLE001
+            raise AppError("not_found", "File not found", 404) from exc
+        if not data:
+            raise AppError("not_found", "File not found", 404)
+        return data
+
+    def exists(self, relative: str) -> bool:
+        try:
+            self.read(relative)
+            return True
+        except AppError:
+            return False
+
+    def delete_prefix(self, prefix: str) -> None:
+        folder = self._clean(prefix).rstrip("/")
+        try:
+            items = self.store.list(folder) or []
+            keys = [f"{folder}/{item['name']}" for item in items if item.get("name")]
+            if keys:
+                self.store.remove(keys)
+        except Exception:
+            # Best-effort cleanup; local fallback handles any cache.
+            pass
+        super().delete_prefix(prefix)
+
+
 _STORAGE: Storage | None = None
 
 
 def get_storage() -> Storage:
     global _STORAGE
     if _STORAGE is None:
-        _STORAGE = Storage()
+        if get_settings().use_supabase:
+            _STORAGE = SupabaseStorage()
+        else:
+            _STORAGE = Storage()
     return _STORAGE
 
 

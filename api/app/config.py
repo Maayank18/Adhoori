@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     sarvam_api_key: str = ""
     supabase_url: str = ""
     supabase_service_key: str = ""
+    supabase_storage_bucket: str = "adhoori"
     livekit_url: str = ""
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
