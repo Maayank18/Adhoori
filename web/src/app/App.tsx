@@ -7,8 +7,11 @@ import { AskScreen } from '../screens/Ask'
 import { CallScreen } from '../screens/Call'
 import { HomeScreen } from '../screens/Home'
 import { InviteScreen } from '../screens/Invite'
+import { MemoryScreen } from '../screens/Memory'
+import { NotificationsScreen } from '../screens/Notifications'
 import { PhotoScreen } from '../screens/Photo'
 import { SampleScreen } from '../screens/Sample'
+import { ShareMemoryScreen } from '../screens/ShareMemory'
 import { StoryScreen } from '../screens/Story'
 import { Welcome } from '../screens/Welcome'
 import { useSession } from '../store/session'
@@ -23,6 +26,9 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Welcome />} />
       <Route path="/home" element={<HomeScreen />} />
+      <Route path="/share-memory" element={<ShareMemoryScreen />} />
+      <Route path="/memory/:id" element={<MemoryScreen />} />
+      <Route path="/notifications" element={<NotificationsScreen />} />
       <Route path="/invite/:token" element={<InviteScreen />} />
       <Route path="/account" element={<AccountScreen />} />
       <Route path="/photo/:id" element={<PhotoScreen />} />
