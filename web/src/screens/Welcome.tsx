@@ -4,28 +4,20 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { LANGUAGES } from '../app/i18n'
 import { AdhooriLogo } from '../components/cinema/AdhooriLogo'
-import { BottomNav } from '../components/cinema/BottomNav'
 import { Curtains } from '../components/cinema/Curtains'
 import { FilmFrame } from '../components/cinema/FilmFrame'
-import { LetterboxUploadOverlay } from '../components/cinema/LetterboxUploadOverlay'
-import { PosterCard } from '../components/cinema/PosterCard'
 import { Projector } from '../components/cinema/Projector'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { useSession } from '../store/session'
-
-type Me = {
-  family: { id: string; name: string }
-  photos: { id: string; url?: string }[]
-  stories: { id: string; photo_id: string; status: string; title: string | null; question: string }[]
-}
 
 export function Welcome() {
   const navigate = useNavigate()
   const reduce = useReducedMotion()
   const session = useSession()
 
-  const [mode, setMode] = useState<'landing' | 'setup'>('landing')
+  const [mode, setMode] = useState<'landing' | 'setup' | 'pair'>('landing')
   const [setupStep, setSetupStep] = useState<1 | 2 | 3>(1)
+  const [pairCodeInput, setPairCodeInput] = useState('')
   const [trailerScene, setTrailerScene] = useState<0 | 1 | 2 | 3>(0)
 
   const [familyName, setFamilyName] = useState('')
@@ -33,19 +25,17 @@ export function Welcome() {
   const [language, setLanguage] = useState('hi-IN')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [uploadPreview, setUploadPreview] = useState<string | null>(null)
-  const [me, setMe] = useState<Me | null>(null)
 
   useEffect(() => {
     session.hydrate()
   }, [])
 
+  // Redirect signed-in users straight to their remembered view (/home or /aangan).
   useEffect(() => {
-    if (!session.token) return
-    api<Me>('/me', { token: session.token })
-      .then(setMe)
-      .catch(() => session.clear())
-  }, [session.token])
+    if (session.token) {
+      navigate(session.lastView === 'aangan' ? '/aangan' : '/home', { replace: true })
+    }
+  }, [session.token, session.lastView, navigate])
 
   // Trailer sequence (only triggered after explicit user tap).
   useEffect(() => {
@@ -76,6 +66,7 @@ export function Welcome() {
         memberName: created.member.name,
         language: created.member.language,
       })
+      navigate('/home', { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create the family.')
     } finally {
@@ -83,137 +74,70 @@ export function Welcome() {
     }
   }
 
-  const upload = async (file: File) => {
-    if (!session.token) return
-    const preview = URL.createObjectURL(file)
-    setUploadPreview(preview)
+  const redeemPair = async () => {
     setBusy(true)
     setError(null)
-    const startedAt = Date.now()
     try {
-      const form = new FormData()
-      form.append('file', file)
-      const photo = await api<{ id: string }>('/photos', { token: session.token, form })
-      // Let the magical letterbox-drop animation finish smoothly before navigating.
-      const minAnimMs = reduce ? 350 : 1750
-      const elapsed = Date.now() - startedAt
-      if (elapsed < minAnimMs) {
-        await new Promise((resolve) => window.setTimeout(resolve, minAnimMs - elapsed))
-      }
-      navigate(`/photo/${photo.id}`)
+      const res = await api<{
+        access_token: string
+        family: { name: string }
+        member: { id: string; name: string; language: string }
+      }>('/auth/pair', {
+        body: { code: pairCodeInput.trim(), device_label: 'Paired device' },
+      })
+      session.setSession({
+        token: res.access_token,
+        familyName: res.family.name,
+        memberId: res.member.id,
+        memberName: res.member.name,
+        language: res.member.language,
+      })
+      navigate('/home', { replace: true })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not upload that photo.')
+      setError(err instanceof Error ? err.message : 'Invalid pairing code.')
+    } finally {
       setBusy(false)
-      setUploadPreview(null)
-      URL.revokeObjectURL(preview)
     }
   }
 
-  // Signed-in Home screen
-  if (session.token) {
-    const stories = me?.stories || []
-    const photos = me?.photos || []
-    const photoUrlById = new Map(photos.map((p) => [p.id, p.url]))
-    const nowShowing = stories.filter((s) => s.status !== 'COMPLETE')
-    const completed = stories.filter((s) => s.status === 'COMPLETE')
-
+  // Return on a second device with a one-time 6-digit pairing code
+  if (mode === 'pair') {
     return (
       <FilmFrame>
-        <LetterboxUploadOverlay open={Boolean(uploadPreview)} previewUrl={uploadPreview} />
-        <main className="screen pb-28 pt-7">
-          <header className="flex items-center justify-between gap-2">
-            <div>
-              <AdhooriLogo size="sm" />
-              <p className="mt-1 text-xs uppercase tracking-[0.22em] text-[#F2A33A]">{session.familyName}</p>
-            </div>
-            <Link to="/aangan" className="btn secondary !min-h-10 !px-4 !text-xs">
-              Aangan
-            </Link>
-          </header>
-          <p className="mt-3 text-sm text-[#F6EFE2]/80">Namaste, <strong>{session.memberName}</strong></p>
-
-          <label className="ticket-btn mt-5 cursor-pointer">
-            {busy ? 'Uploading photo…' : '+ Add a photo'}
+        <main className="screen flex min-h-dvh flex-col justify-between py-8">
+          <button type="button" className="muted self-start text-sm" onClick={() => setMode('landing')}>
+            ← Back
+          </button>
+          <form
+            className="my-auto"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void redeemPair()
+            }}
+          >
+            <p className="text-xs uppercase tracking-[0.28em] text-[#F2A33A]">Return on another device</p>
+            <h1 className="display mt-2 text-3xl">Enter your 6-digit pairing code</h1>
+            <p className="muted mt-2 text-sm">Generate one from Account on your already signed-in device.</p>
             <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) void upload(file)
-              }}
+              autoFocus
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="000000"
+              className="field mt-5 text-center text-3xl tracking-[0.35em]"
+              value={pairCodeInput}
+              onChange={(e) => setPairCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
             />
-          </label>
-          {error && <p className="mt-2 text-sm text-[#C8644A]">{error}</p>}
-
-          <section className="mt-7">
-            <h2 className="text-xs font-bold uppercase tracking-[0.26em] text-[#F2A33A]">Now showing</h2>
-            {nowShowing.length > 0 ? (
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                {nowShowing.map((story) => (
-                  <PosterCard
-                    key={story.id}
-                    to={`/story/${story.id}`}
-                    photo={photoUrlById.get(story.photo_id)}
-                    title={story.title || story.question}
-                    status={story.status}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="dark-card mt-3 text-center">
-                <p className="display text-xl text-[#F6EFE2]/80">Your first film starts with one photo.</p>
-                <p className="muted mt-1 text-sm">Upload a memory and tag someone you want to ask.</p>
-              </div>
-            )}
-          </section>
-
-          {completed.length > 0 && (
-            <section className="mt-7">
-              <h2 className="text-xs font-bold uppercase tracking-[0.26em] text-[#5E8C6A]">Completed films</h2>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                {completed.map((story) => (
-                  <PosterCard
-                    key={story.id}
-                    to={`/story/${story.id}`}
-                    photo={photoUrlById.get(story.photo_id)}
-                    title={story.title || story.question}
-                    status={story.status}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {photos.length > 0 && (
-            <section className="mt-7">
-              <h2 className="text-xs font-bold uppercase tracking-[0.26em] text-[#F6EFE2]/65">Your photos</h2>
-              <div className="-mx-4 mt-3 flex gap-3 overflow-x-auto px-4 pb-1">
-                {photos.map((photo) => (
-                  <Link
-                    key={photo.id}
-                    to={`/photo/${photo.id}`}
-                    className="block h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-[#F6EFE2]/20 bg-[#1B1C3A]"
-                    aria-label="Open family photo"
-                  >
-                    {photo.url ? (
-                      <img src={photo.url} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-xs text-[#F6EFE2]/60">Photo</div>
-                    )}
-                  </Link>
-                ))}
-              </div>
-            </section>
-          )}
-
-          <Link to="/sample" className="dark-card mt-7 block">
-            <p className="text-xs uppercase tracking-[0.24em] text-[#F2A33A]">First listen</p>
-            <p className="display mt-1 text-2xl">Hear the sample film</p>
-            <p className="muted mt-1 text-sm">Feel the interval in under 30 seconds.</p>
-          </Link>
+            {error && <p className="mt-3 text-sm text-[#C8644A]">{error}</p>}
+            <TicketButton
+              type="submit"
+              busy={busy}
+              disabled={pairCodeInput.length !== 6}
+              label="Enter my Aangan"
+              className="mt-5"
+            />
+          </form>
+          <p className="muted text-center text-xs">Codes expire after 15 minutes and work once.</p>
         </main>
-        <BottomNav />
       </FilmFrame>
     )
   }
@@ -261,7 +185,7 @@ export function Welcome() {
             <p className="text-xs uppercase tracking-[0.3em] text-[#F2A33A]">Opening credits · {setupStep} / 3</p>
             {setupStep === 1 && (
               <>
-                <h1 className="display mt-3 text-4xl">What is your family called?</h1>
+                <h1 className="display mt-3 text-4xl">What is your Aangan called?</h1>
                 <input
                   autoFocus
                   className="field mt-6 text-xl"
@@ -286,18 +210,14 @@ export function Welcome() {
             {setupStep === 3 && (
               <>
                 <h1 className="display mt-3 text-4xl">Which language feels like home?</h1>
-                <select
-                  className="field mt-6 text-xl"
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                >
+                <select className="field mt-6 text-xl" value={language} onChange={(e) => setLanguage(e.target.value)}>
                   {LANGUAGES.map((item) => (
                     <option key={item.code} value={item.code}>
                       {item.label}
                     </option>
                   ))}
                 </select>
-                <p className="muted mt-4 text-sm">This phone is your key to the family.</p>
+                <p className="muted mt-4 text-sm">You can invite family &amp; friends and pair a second device anytime.</p>
               </>
             )}
             {error && <p className="mt-3 text-sm text-[#C8644A]">{error}</p>}
@@ -305,18 +225,18 @@ export function Welcome() {
               type="submit"
               busy={busy}
               disabled={(setupStep === 1 && !familyName.trim()) || (setupStep === 2 && !memberName.trim())}
-              label={setupStep < 3 ? 'Next' : 'Start your family’s film'}
+              label={setupStep < 3 ? 'Next' : 'Open your Aangan'}
               className="mt-6"
             />
           </motion.form>
 
-          <p className="muted text-center text-xs">Every family story is a film.</p>
+          <p className="muted text-center text-xs">A photo should not just sit in a gallery. It should speak.</p>
         </main>
       </FilmFrame>
     )
   }
 
-  // Cinematic Landing screen
+  // Public Cinematic Landing screen
   const scrollToHowItWorks = () => {
     document.getElementById('how-it-works')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
   }
@@ -327,7 +247,6 @@ export function Welcome() {
         <Projector active />
         <Curtains visible={trailerScene === 3} open={false} />
 
-        {/* Interactive Interval overlay when trailer finishes (never gets stuck!) */}
         {trailerScene === 3 && (
           <motion.div
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
@@ -361,7 +280,7 @@ export function Welcome() {
           </motion.div>
         )}
 
-        <section className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-between px-4 pb-5 pt-6 relative z-10">
+        <section className="relative z-10 mx-auto flex min-h-dvh w-full max-w-[480px] flex-col justify-between px-4 pb-5 pt-6">
           <div className="flex items-center justify-between">
             <AdhooriLogo size="md" showTagline />
             {trailerScene > 0 && trailerScene < 3 && (
@@ -394,7 +313,7 @@ export function Welcome() {
                 <p className="text-sm italic text-[#F6EFE2]">
                   {trailerScene === 2
                     ? '“…tabhi darwaze par koi aakar khada hua.”'
-                    : 'A family photo tells half a story.'}
+                    : 'A photo should not just sit in a gallery. It should speak.'}
                 </p>
               </div>
             </motion.div>
@@ -414,15 +333,19 @@ export function Welcome() {
               </button>
             )}
             <TicketButton label="Start your family’s film" onClick={() => setMode('setup')} />
-            <Link to="/sample" className="btn secondary text-center">
-              Hear the sample
-            </Link>
+            <div className="grid grid-cols-2 gap-2">
+              <Link to="/sample" className="btn secondary flex items-center justify-center text-center !text-sm">
+                Hear the sample
+              </Link>
+              <button type="button" className="btn secondary !text-sm" onClick={() => setMode('pair')}>
+                Pair a device
+              </button>
+            </div>
 
-            {/* Unmistakable scroll discovery cue */}
             <button
               type="button"
               onClick={scrollToHowItWorks}
-              className="mx-auto mt-1 flex flex-col items-center gap-0.5 bg-transparent border-0 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#F2A33A]/90 hover:text-[#F6EFE2]"
+              className="mx-auto mt-1 flex flex-col items-center gap-0.5 border-0 bg-transparent py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#F2A33A]/90 hover:text-[#F6EFE2]"
             >
               <span>How it works</span>
               <motion.span
@@ -437,7 +360,6 @@ export function Welcome() {
           </div>
         </section>
 
-        {/* Below the fold: 3 film frames */}
         <section
           id="how-it-works"
           className="relative z-10 mx-auto grid w-full max-w-[480px] gap-4 px-4 pb-16 pt-6"
@@ -448,9 +370,9 @@ export function Welcome() {
           </div>
 
           {[
-            { num: '01', title: 'Ask', text: 'Tap a face on a family photo and send a question over WhatsApp. No signup for elders.' },
-            { num: '02', title: 'Listen', text: 'Hear their story in your language, cut right before the reveal — the interval.' },
-            { num: '03', title: 'Call', text: 'Talk together for 60 seconds and the second half unlocks in color.' },
+            { num: '01', title: 'Speak', text: 'Upload a photo and record what it means, or tap a face to ask a relative over WhatsApp.' },
+            { num: '02', title: 'Listen', text: 'Step into your Aangan, open someone’s door, and hear their voice in your language.' },
+            { num: '03', title: 'Call', text: 'Reply by voice right there, or call for 60 seconds to unlock an Adhoori ending.' },
           ].map((frame) => (
             <motion.div
               key={frame.num}

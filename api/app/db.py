@@ -136,6 +136,114 @@ class Database:
                       cut_json text,
                       created_at text not null
                     );
+                    create table if not exists usage_events (
+                      day text not null,
+                      kind text not null,
+                      scope text not null default 'global',
+                      calls integer not null default 0,
+                      units integer not null default 0,
+                      primary key (day, kind, scope)
+                    );
+                    create table if not exists member_sessions (
+                      id text primary key,
+                      family_id text not null,
+                      member_id text not null,
+                      token_hash text not null unique,
+                      device_label text not null default '',
+                      expires_at text,
+                      revoked_at text,
+                      created_at text not null
+                    );
+                    create table if not exists device_pairings (
+                      id text primary key,
+                      member_id text not null,
+                      code_hash text not null unique,
+                      expires_at text not null,
+                      used_at text,
+                      created_at text not null
+                    );
+                    create table if not exists relationships (
+                      id text primary key,
+                      family_id text not null,
+                      from_member_id text not null,
+                      to_member_id text not null,
+                      circle text not null default 'family',
+                      relation_label text not null default '',
+                      created_at text not null,
+                      unique(from_member_id, to_member_id)
+                    );
+                    create table if not exists invites (
+                      id text primary key,
+                      family_id text not null,
+                      inviter_id text not null,
+                      token_hash text not null unique,
+                      circle text not null default 'family',
+                      relation_label text not null default '',
+                      target_member_id text,
+                      expires_at text not null,
+                      accepted_by_id text,
+                      revoked_at text,
+                      created_at text not null
+                    );
+                    create table if not exists memories (
+                      id text primary key,
+                      family_id text not null,
+                      author_id text not null,
+                      photo_id text not null,
+                      title text not null default '',
+                      kind text not null default 'open',
+                      visibility text not null default 'private',
+                      allowed_circles_json text not null default '[]',
+                      story_id text,
+                      transcript_original text,
+                      transcript_translated text,
+                      language text not null default 'hi-IN',
+                      status text not null default 'READY',
+                      cloned integer not null default 0,
+                      pipeline_json text,
+                      created_at text not null
+                    );
+                    create table if not exists memory_visibility (
+                      memory_id text not null,
+                      member_id text not null,
+                      heard_at text,
+                      primary key (memory_id, member_id)
+                    );
+                    create table if not exists replies (
+                      id text primary key,
+                      family_id text not null,
+                      target_type text not null,
+                      target_id text not null,
+                      author_id text not null,
+                      kind text not null,
+                      text_content text,
+                      reaction text,
+                      audio_path text,
+                      language text,
+                      created_at text not null
+                    );
+                    create table if not exists share_links (
+                      id text primary key,
+                      family_id text not null,
+                      memory_id text not null,
+                      created_by_id text not null,
+                      token_hash text not null unique,
+                      expires_at text not null,
+                      revoked_at text,
+                      created_at text not null
+                    );
+                    create table if not exists notifications (
+                      id text primary key,
+                      family_id text not null,
+                      member_id text not null,
+                      kind text not null,
+                      title text not null,
+                      body text not null default '',
+                      target_route text not null,
+                      actor_id text,
+                      read_at text,
+                      created_at text not null
+                    );
                     """
                 )
                 conn.commit()

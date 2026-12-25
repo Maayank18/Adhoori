@@ -1,9 +1,12 @@
 import { useEffect } from 'react'
 import { Link, Route, Routes } from 'react-router-dom'
 import { FilmFrame } from '../components/cinema/FilmFrame'
+import { AccountScreen } from '../screens/Account'
 import { AanganScreen } from '../screens/Aangan'
 import { AskScreen } from '../screens/Ask'
 import { CallScreen } from '../screens/Call'
+import { HomeScreen } from '../screens/Home'
+import { InviteScreen } from '../screens/Invite'
 import { PhotoScreen } from '../screens/Photo'
 import { SampleScreen } from '../screens/Sample'
 import { StoryScreen } from '../screens/Story'
@@ -19,6 +22,9 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Welcome />} />
+      <Route path="/home" element={<HomeScreen />} />
+      <Route path="/invite/:token" element={<InviteScreen />} />
+      <Route path="/account" element={<AccountScreen />} />
       <Route path="/photo/:id" element={<PhotoScreen />} />
       <Route path="/ask/:token" element={<AskScreen />} />
       <Route path="/ask/:token/call" element={<CallScreen elder />} />

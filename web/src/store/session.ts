@@ -1,6 +1,9 @@
 import { create } from 'zustand'
 
 const KEY = 'adhoori.session'
+const VIEW_KEY = 'adhoori.lastView'
+
+export type ViewMode = 'home' | 'aangan'
 
 export type SessionState = {
   token: string | null
@@ -8,7 +11,9 @@ export type SessionState = {
   memberId: string
   memberName: string
   language: string
-  setSession: (value: Omit<SessionState, 'setSession' | 'clear' | 'hydrate'>) => void
+  lastView: ViewMode
+  setSession: (value: Omit<SessionState, 'setSession' | 'clear' | 'hydrate' | 'lastView' | 'setLastView'>) => void
+  setLastView: (view: ViewMode) => void
   clear: () => void
   hydrate: () => void
 }
@@ -21,12 +26,21 @@ function read(): Partial<SessionState> {
   }
 }
 
+function readView(): ViewMode {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'aangan' ? 'aangan' : 'home'
+  } catch {
+    return 'home'
+  }
+}
+
 export const useSession = create<SessionState>((set) => ({
   token: null,
   familyName: '',
   memberId: '',
   memberName: '',
   language: 'hi-IN',
+  lastView: 'home',
   hydrate: () => {
     const saved = read()
     set({
@@ -35,11 +49,16 @@ export const useSession = create<SessionState>((set) => ({
       memberId: saved.memberId || '',
       memberName: saved.memberName || '',
       language: saved.language || 'hi-IN',
+      lastView: readView(),
     })
   },
   setSession: (value) => {
     localStorage.setItem(KEY, JSON.stringify(value))
     set(value)
+  },
+  setLastView: (view) => {
+    localStorage.setItem(VIEW_KEY, view)
+    set({ lastView: view })
   },
   clear: () => {
     localStorage.removeItem(KEY)

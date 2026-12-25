@@ -23,6 +23,13 @@ def create_family(body: FamilyCreate):
         "insert into members (id, family_id, name, relation, language, created_at) values (?, ?, ?, ?, ?, ?)",
         (member_id, family_id, body.member_name.strip(), body.relation, body.language, now),
     )
+    db.execute(
+        """
+        insert into member_sessions (id, family_id, member_id, token_hash, device_label, created_at)
+        values (?, ?, ?, ?, ?, ?)
+        """,
+        (new_id(), family_id, member_id, hash_token(token), "Primary device", now),
+    )
     return {
         "family": {"id": family_id, "name": body.family_name.strip()},
         "member": {
