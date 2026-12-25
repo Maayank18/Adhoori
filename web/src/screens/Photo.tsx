@@ -117,7 +117,7 @@ export function PhotoScreen() {
           tellerId={ask.member_id}
           tellerName={ask.name}
           onClose={() => setAsk(null)}
-          onCreated={() => undefined}
+          onCreated={() => load()}
         />
       )}
     </main>

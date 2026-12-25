@@ -46,19 +46,24 @@ def _sentence_from_words(index: int, words: list[dict[str, Any]]) -> dict[str, A
     return {"n": index, "text": text, "start": start, "end": end}
 
 
-def fallback_cut_ms(words: list[dict[str, Any]], duration_ms: int) -> int:
-    target = int(duration_ms * 0.55)
-    best_gap = -1
-    best_ms = target
-    timed = [w for w in words if w.get("start") is not None and w.get("end") is not None]
-    for prev, nxt in zip(timed, timed[1:]):
-        gap = float(nxt["start"]) - float(prev["end"])
-        pause_at = int(float(prev["end"]) * 1000)
-        if gap > best_gap and abs(pause_at - target) <= duration_ms * 0.25:
-            best_gap = gap
-            best_ms = pause_at
+def fallback_cut_ms(
+    words: list[dict[str, Any]],
+    duration_ms: int,
+    sentences: list[dict[str, Any]] | None = None,
+) -> int:
+    sents = sentences if sentences is not None else words_to_sentences(words)
+    target = duration_ms * 0.55
     low, high = int(duration_ms * 0.35), int(duration_ms * 0.70)
-    return max(low, min(best_ms, high if high > low else duration_ms // 2))
+    if sents and len(sents) >= 2:
+        # Exclude the very last sentence so part 2 is never empty.
+        candidates = sents[:-1]
+        in_window = [s for s in candidates if low <= int(float(s["end"]) * 1000) <= high]
+        pool = in_window or candidates
+        chosen = min(pool, key=lambda s: abs(int(float(s["end"]) * 1000) - target))
+        return int(float(chosen["end"]) * 1000)
+    if sents:
+        return int(float(sents[0]["end"]) * 1000)
+    return max(low, min(int(target), high if high > low else duration_ms // 2))
 
 
 def validate_cut(decision: CutDecision, sentences: list[dict[str, Any]], duration_ms: int) -> int | None:

@@ -99,7 +99,21 @@ def retry_story(story_id: str, background: BackgroundTasks, family: dict = Depen
     story = db.one("select * from stories where id = ? and family_id = ?", (story_id, family["id"]))
     if not story:
         raise AppError("not_found", "Story not found.", 404)
-    if story["status"] not in {"FAILED", "RECORDED"}:
+    allowed = story["status"] in {"FAILED", "RECORDED"}
+    if story["status"] == "PROCESSING":
+        pipeline = loads(story.get("pipeline_json"), {}) or {}
+        started_raw = pipeline.get("processing_started_at")
+        if not started_raw:
+            allowed = True
+        else:
+            try:
+                started = datetime.fromisoformat(started_raw)
+                if started.tzinfo is None:
+                    started = started.replace(tzinfo=timezone.utc)
+                allowed = (datetime.now(timezone.utc) - started) >= timedelta(minutes=5)
+            except ValueError:
+                allowed = True
+    if not allowed:
         raise AppError("conflict", "This story cannot be retried right now.", 409)
     db.execute("update stories set status = ?, error = null where id = ?", ("RECORDED", story_id))
     background.add_task(process_story, story_id)

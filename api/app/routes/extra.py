@@ -1,3 +1,6 @@
+import shutil
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import FileResponse, Response
 
@@ -98,6 +101,7 @@ async def voice_command(file: UploadFile = File(...), family: dict = Depends(req
 @router.delete("/members/{member_id}/data")
 def delete_member_data(member_id: str, family: dict = Depends(require_family)):
     db = get_db()
+    settings = get_settings()
     member = db.one("select * from members where id = ? and family_id = ?", (member_id, family["id"]))
     if not member:
         raise AppError("not_found", "Family member not found.", 404)
@@ -105,10 +109,21 @@ def delete_member_data(member_id: str, family: dict = Depends(require_family)):
     storage = get_storage()
     for story in stories:
         storage.delete_prefix(f"{family['id']}/{story['id']}")
+        work_dir = settings.data_dir / "work" / story["id"]
+        if work_dir.exists():
+            shutil.rmtree(work_dir, ignore_errors=True)
+        db.execute("delete from processing_artifacts where story_id = ?", (story["id"],))
         db.execute("delete from audio where story_id = ?", (story["id"],))
         db.execute("delete from consents where story_id = ?", (story["id"],))
         db.execute(
-            "update stories set transcript_original = null, transcript_translated = null, transcript_part1 = null, transcript_part2 = null, translated_part1 = null, translated_part2 = null where id = ?",
+            """
+            update stories set
+              transcript_original = null, transcript_translated = null,
+              transcript_part1 = null, transcript_part2 = null,
+              translated_part1 = null, translated_part2 = null,
+              sentences_json = null, pipeline_json = null
+            where id = ?
+            """,
             (story["id"],),
         )
     if member.get("voice_id"):
@@ -118,18 +133,55 @@ def delete_member_data(member_id: str, family: dict = Depends(require_family)):
     return {"ok": True}
 
 
+def _find_sample_asset(fixtures_dir: Path, stem: str) -> Path | None:
+    for ext in (".wav", ".mp3", ".m4a", ".ogg"):
+        candidate = fixtures_dir / f"{stem}{ext}"
+        if candidate.exists() and candidate.stat().st_size > 0:
+            return candidate
+    return None
+
+
 @router.get("/sample")
 def sample_story():
     from app.fixtures.sample import SAMPLE_STORY
     from app.services.audio import write_tone_wav
 
     settings = get_settings()
+    storage = get_storage()
+    fixtures_dir = Path(__file__).resolve().parents[1] / "fixtures" / "sample_audio"
     folder = settings.data_dir / "files" / "sample"
     folder.mkdir(parents=True, exist_ok=True)
-    part1 = folder / "part1.wav"
-    if not part1.exists():
-        write_tone_wav(part1, seconds=8, freq=196)
-        write_tone_wav(folder / "part2.wav", seconds=5, freq=247)
+
+    real_part1 = _find_sample_asset(fixtures_dir, "part1")
+    real_part2 = _find_sample_asset(fixtures_dir, "part2")
+    real_original = _find_sample_asset(fixtures_dir, "original")
+    using_real_audio = bool(real_part1 and real_part2)
+
+    if real_part1:
+        p1_key = f"sample/{real_part1.name}"
+        if not storage.exists(p1_key):
+            storage.save(p1_key, real_part1.read_bytes())
+    else:
+        p1_key = "sample/part1.wav"
+        if not (folder / "part1.wav").exists():
+            write_tone_wav(folder / "part1.wav", seconds=8, freq=196)
+
+    if real_part2:
+        p2_key = f"sample/{real_part2.name}"
+        if not storage.exists(p2_key):
+            storage.save(p2_key, real_part2.read_bytes())
+    else:
+        p2_key = "sample/part2.wav"
+        if not (folder / "part2.wav").exists():
+            write_tone_wav(folder / "part2.wav", seconds=5, freq=247)
+
+    original_url = None
+    if real_original:
+        orig_key = f"sample/{real_original.name}"
+        if not storage.exists(orig_key):
+            storage.save(orig_key, real_original.read_bytes())
+        original_url = public_media_url(orig_key)
+
     return {
         "title": SAMPLE_STORY["title"],
         "question": SAMPLE_STORY["question_hi"],
@@ -138,6 +190,9 @@ def sample_story():
         "transcript_part1": SAMPLE_STORY["part1_hi"],
         "transcript_part2": SAMPLE_STORY["part2_hi"],
         "follow_up": SAMPLE_STORY["follow_up"],
-        "part1_url": public_media_url("sample/part1.wav"),
+        "part1_url": public_media_url(p1_key),
+        "part2_url": public_media_url(p2_key),
+        "original_url": original_url,
+        "using_real_audio": using_real_audio,
         "photo_url": "/sample-wedding.svg",
     }

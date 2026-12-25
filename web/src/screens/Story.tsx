@@ -12,6 +12,7 @@ type Story = {
   title: string | null
   follow_up: string | null
   error: string | null
+  suspense: boolean | null
   teller: { name: string; relation: string }
   photo_url: string | null
   audio: Record<string, { url: string; language: string; translated: boolean }>
@@ -123,9 +124,9 @@ export function StoryScreen() {
               setProgress(el.duration ? el.currentTime / el.duration : 0)
             }}
             onEnded={() => {
-              if (!unlocked && story.status !== 'COMPLETE') {
+              if (!unlocked && story.status !== 'COMPLETE' && story.suspense !== false) {
                 setCliff(true)
-                window.setTimeout(() => setShowCall(true), reduce ? 0 : 1600)
+                window.setTimeout(() => setShowCall(true), reduce ? 0 : 1200)
               }
             }}
           />
@@ -141,25 +142,60 @@ export function StoryScreen() {
           <button className="btn secondary mt-4" onClick={() => setOriginal((value) => !value)}>
             {original ? 'Play translated' : 'Play original'}
           </button>
+          {story.suspense === false && story.status !== 'COMPLETE' && (
+            <div className="card mt-6">
+              <h2 className="text-xl">A story to talk about</h2>
+              <p className="mt-2">There is no locked ending for this memory. Call {story.teller.name} whenever you feel ready.</p>
+              <button className="btn mt-4 w-full" onClick={() => navigate(`/story/${story.id}/call`)}>
+                Call {story.teller.name}
+              </button>
+            </div>
+          )}
         </section>
       )}
 
-      {cliff && (
+      {cliff && story.suspense !== false && (
         <motion.div
-          className="fixed inset-0 z-20 flex flex-col items-center justify-end bg-[#1B1C3A]/80 p-6"
+          className="fixed inset-0 z-20 flex flex-col items-center justify-end bg-[#1B1C3A]/85 p-6"
           initial={reduce ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ duration: reduce ? 0 : 0.6 }}
+          transition={{ duration: reduce ? 0 : 0.4 }}
         >
           {showCall && (
-            <motion.button
-              className="btn mb-10 w-full max-w-md text-xl"
+            <motion.div
+              className="mb-8 grid w-full max-w-md gap-2"
               initial={reduce ? false : { y: 40, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              onClick={() => navigate(`/story/${story.id}/call`)}
             >
-              Call {story.teller.name} to hear it
-            </motion.button>
+              <button
+                className="btn w-full text-xl"
+                onClick={() => navigate(`/story/${story.id}/call`)}
+              >
+                Call {story.teller.name} to hear it
+              </button>
+              <button
+                className="btn secondary w-full"
+                onClick={() => {
+                  setCliff(false)
+                  setShowCall(false)
+                  if (audioRef.current) {
+                    audioRef.current.currentTime = 0
+                    void audioRef.current.play().catch(() => undefined)
+                  }
+                }}
+              >
+                Replay
+              </button>
+              <button
+                className="btn ghost w-full !text-[#F6EFE2]"
+                onClick={() => {
+                  setCliff(false)
+                  setShowCall(false)
+                }}
+              >
+                Save for tonight
+              </button>
+            </motion.div>
           )}
         </motion.div>
       )}

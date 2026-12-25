@@ -25,9 +25,16 @@ def process_story(story_id: str) -> None:
     story = db.one("select * from stories where id = ?", (story_id,))
     if not story:
         return
-    db.execute("update stories set status = ?, error = null where id = ?", ("PROCESSING", story_id))
+    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    pipeline["processing_started_at"] = utcnow()
+    db.execute(
+        "update stories set status = ?, error = null, pipeline_json = ? where id = ?",
+        ("PROCESSING", dumps(pipeline), story_id),
+    )
     try:
-        _run(story)
+        refreshed = db.one("select * from stories where id = ?", (story_id,))
+        if refreshed:
+            _run(refreshed)
     except Exception as exc:  # noqa: BLE001
         log.exception("story processing failed")
         db.execute(
@@ -110,7 +117,7 @@ def _run(story: dict) -> None:
         cut_ms = validate_cut(decision, sentences, duration)
         suspense = bool(decision.suspense) and cut_ms is not None
         if decision.suspense and cut_ms is None:
-            cut_ms = fallback_cut_ms(transcript["words"], duration)
+            cut_ms = fallback_cut_ms(transcript["words"], duration, sentences=sentences)
             suspense = True
         if not suspense:
             cut_ms = duration
@@ -135,25 +142,39 @@ def _run(story: dict) -> None:
     translated_p1 = part1_text
     translated_p2 = part2_text
     if teller_lang != asker_lang:
-        translated_full = pipeline.get("translated_full") or sarvam.translate_text(
-            transcript["transcript"], teller_lang, asker_lang
-        )
-        translated_p1 = pipeline.get("translated_p1") or sarvam.translate_text(part1_text, teller_lang, asker_lang)
-        translated_p2 = pipeline.get("translated_p2") or sarvam.translate_text(part2_text, teller_lang, asker_lang)
-        pipeline.update(
-            {
-                "translated_full": translated_full,
-                "translated_p1": translated_p1,
-                "translated_p2": translated_p2,
-            }
-        )
+        if not pipeline.get("translated_full"):
+            translated_full = sarvam.translate_text(transcript["transcript"], teller_lang, asker_lang)
+            pipeline["translated_full"] = translated_full
+            db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+        else:
+            translated_full = pipeline["translated_full"]
+
+        if not pipeline.get("translated_p1"):
+            translated_p1 = sarvam.translate_text(part1_text, teller_lang, asker_lang)
+            pipeline["translated_p1"] = translated_p1
+            db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+        else:
+            translated_p1 = pipeline["translated_p1"]
+
+        if not pipeline.get("translated_p2"):
+            translated_p2 = sarvam.translate_text(part2_text, teller_lang, asker_lang)
+            pipeline["translated_p2"] = translated_p2
+            db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+        else:
+            translated_p2 = pipeline["translated_p2"]
+
+    family_id = story["family_id"]
+    _store_audio(story_id, family_id, "part1_original", teller_lang, part1_path)
+    _store_audio(story_id, family_id, "part2_original", teller_lang, part2_path)
 
     consent = db.one(
         "select * from consents where story_id = ? order by created_at desc",
         (story_id,),
     )
     granted = bool(consent and consent["granted"] and not consent.get("revoked_at"))
-    cloned = False
+    cloned = bool(pipeline.get("cloned"))
+    existing_p1 = db.one("select id from audio where story_id = ? and kind = ?", (story_id, "part1"))
+    existing_p2 = db.one("select id from audio where story_id = ? and kind = ?", (story_id, "part2"))
     play_part1 = part1_path
     play_part2 = part2_path
     if granted and teller_lang != asker_lang:
@@ -166,24 +187,29 @@ def _run(story: dict) -> None:
                 db.execute("update members set voice_id = ? where id = ?", (voice_id, teller["id"]))
             cloned_p1 = work / "part1_cloned.wav"
             cloned_p2 = work / "part2_cloned.wav"
-            sarvam.clone_speech(voice_id, translated_p1, asker_lang, cloned_p1)
-            if cut_info["suspense"]:
+            if not (pipeline.get("cloned_p1_ready") and existing_p1):
+                sarvam.clone_speech(voice_id, translated_p1, asker_lang, cloned_p1)
+                _store_audio(story_id, family_id, "part1", asker_lang, cloned_p1)
+                pipeline["cloned_p1_ready"] = True
+                db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+            if cut_info["suspense"] and not (pipeline.get("cloned_p2_ready") and existing_p2):
                 sarvam.clone_speech(voice_id, translated_p2, asker_lang, cloned_p2)
-            play_part1 = cloned_p1
-            play_part2 = cloned_p2 if cut_info["suspense"] else part2_path
+                _store_audio(story_id, family_id, "part2", asker_lang, cloned_p2)
+                pipeline["cloned_p2_ready"] = True
+                db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
             cloned = True
         except Exception:
             log.exception("clone failed; falling back to original audio")
             cloned = False
             play_part1 = part1_path
             play_part2 = part2_path
-
-    family_id = story["family_id"]
-    _store_audio(story_id, family_id, "part1_original", teller_lang, part1_path)
-    _store_audio(story_id, family_id, "part2_original", teller_lang, part2_path)
-    _store_audio(story_id, family_id, "part1", asker_lang if cloned else teller_lang, play_part1)
-    if cut_info["suspense"]:
-        _store_audio(story_id, family_id, "part2", asker_lang if cloned else teller_lang, play_part2)
+            _store_audio(story_id, family_id, "part1", teller_lang, play_part1)
+            if cut_info["suspense"]:
+                _store_audio(story_id, family_id, "part2", teller_lang, play_part2)
+    else:
+        _store_audio(story_id, family_id, "part1", teller_lang, play_part1)
+        if cut_info["suspense"]:
+            _store_audio(story_id, family_id, "part2", teller_lang, play_part2)
 
     db.execute(
         """
