@@ -51,7 +51,7 @@ export function StoryScreen() {
   }, [id, token])
 
   useEffect(() => {
-    if (!story || !['ASKED', 'RECORDED', 'PROCESSING', 'CALLING'].includes(story.status)) return
+    if (!story || !['ASKED', 'RECORDED', 'PROCESSING', 'ADHOORI', 'CALLING'].includes(story.status)) return
     const timer = window.setInterval(load, 3000)
     return () => window.clearInterval(timer)
   }, [story?.status, id, token])

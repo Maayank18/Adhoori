@@ -76,6 +76,23 @@ async def livekit_webhook(request: Request):
     return {"ok": True}
 
 
+def _parse_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _live_overlap(call: dict, now: datetime) -> int:
+    overlap = int(call["overlap_seconds"] or 0)
+    both_since = _parse_iso(call.get("both_since"))
+    if both_since and not call.get("completed_at"):
+        overlap += max(0, int((now - both_since).total_seconds()))
+    return overlap
+
+
 def _heartbeat(story_id: str, family_id: str | None = None) -> dict:
     settings = get_settings()
     db = get_db()
@@ -86,13 +103,15 @@ def _heartbeat(story_id: str, family_id: str | None = None) -> dict:
     if not call:
         raise AppError("conflict", "No call is in progress.", 409)
     now = datetime.now(timezone.utc)
-    overlap = int(call["overlap_seconds"] or 0)
-    if settings.mock_calls:
+    if story["status"] == "COMPLETE":
+        return {"status": "COMPLETE", "overlap_seconds": _live_overlap(call, now)}
+    overlap = _live_overlap(call, now)
+    if settings.mock_calls and not call.get("both_since"):
         overlap += 5
         db.execute("update calls set overlap_seconds = ? where id = ?", (overlap, call["id"]))
     if overlap >= settings.unlock_overlap_seconds:
         _complete(story_id, call["id"], overlap)
-        return {"status": "COMPLETE", "overlap_seconds": overlap}
+        return {"status": "COMPLETE", "overlap_seconds": overlap, "needed": settings.unlock_overlap_seconds}
     return {"status": story["status"], "overlap_seconds": overlap, "needed": settings.unlock_overlap_seconds}
 
 
@@ -102,18 +121,25 @@ def _finish_if_needed(story_id: str, family_id: str) -> dict:
     if not story:
         raise AppError("not_found", "Story not found.", 404)
     call = db.one("select * from calls where story_id = ? order by created_at desc", (story_id,))
-    overlap = int(call["overlap_seconds"] or 0) if call else 0
-    if overlap >= get_settings().unlock_overlap_seconds:
+    now = datetime.now(timezone.utc)
+    overlap = _live_overlap(call, now) if call else 0
+    if call and overlap >= get_settings().unlock_overlap_seconds:
         _complete(story_id, call["id"], overlap)
         return {"status": "COMPLETE", "overlap_seconds": overlap}
-    db.execute("update stories set status = ? where id = ?", ("ADHOORI", story_id))
-    return {"status": "ADHOORI", "overlap_seconds": overlap}
+    if call and call.get("both_since"):
+        db.execute(
+            "update calls set overlap_seconds = ?, both_since = null, asker_joined_at = null where id = ?",
+            (overlap, call["id"]),
+        )
+    if story["status"] != "COMPLETE":
+        db.execute("update stories set status = ? where id = ?", ("ADHOORI", story_id))
+    return {"status": "COMPLETE" if story["status"] == "COMPLETE" else "ADHOORI", "overlap_seconds": overlap}
 
 
 def _complete(story_id: str, call_id: str, overlap: int) -> None:
     db = get_db()
     db.execute(
-        "update calls set overlap_seconds = ?, completed_at = ? where id = ?",
+        "update calls set overlap_seconds = ?, both_since = null, completed_at = ? where id = ?",
         (overlap, utcnow(), call_id),
     )
     db.execute("update stories set status = ? where id = ?", ("COMPLETE", story_id))
@@ -148,8 +174,9 @@ def _apply_event(event) -> None:
             both_since = now.isoformat()
     elif kind in {"participant_left", "participant_connection_aborted"}:
         if both_since:
-            started = datetime.fromisoformat(both_since)
-            overlap += max(0, int((now - started).total_seconds()))
+            started = _parse_iso(both_since)
+            if started:
+                overlap += max(0, int((now - started).total_seconds()))
             both_since = None
         if identity.startswith("asker"):
             asker_joined = None
@@ -159,11 +186,8 @@ def _apply_event(event) -> None:
         if story and story["status"] != "COMPLETE" and overlap < get_settings().unlock_overlap_seconds:
             db.execute("update stories set status = ? where id = ?", ("ADHOORI", call["story_id"]))
 
-    if both_since:
-        started = datetime.fromisoformat(both_since)
-        live = overlap + max(0, int((now - started).total_seconds()))
-    else:
-        live = overlap
+    started = _parse_iso(both_since)
+    live = overlap + max(0, int((now - started).total_seconds())) if started else overlap
 
     if event_id:
         seen.append(event_id)
@@ -172,7 +196,7 @@ def _apply_event(event) -> None:
         update calls set asker_joined_at = ?, teller_joined_at = ?, both_since = ?,
         overlap_seconds = ?, processed_events = ? where id = ?
         """,
-        (asker_joined, teller_joined, both_since, live if both_since else overlap, dumps(seen), call["id"]),
+        (asker_joined, teller_joined, both_since, overlap, dumps(seen), call["id"]),
     )
     if live >= get_settings().unlock_overlap_seconds:
         _complete(call["story_id"], call["id"], live)

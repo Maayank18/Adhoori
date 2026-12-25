@@ -1,4 +1,4 @@
-import { Room, RoomEvent } from 'livekit-client'
+import { Room, RoomEvent, Track, type RemoteTrack } from 'livekit-client'
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -15,14 +15,48 @@ export function CallScreen({ elder = false }: { elder?: boolean }) {
   const [status, setStatus] = useState('Connecting…')
   const [muted, setMuted] = useState(false)
   const [speaking, setSpeaking] = useState(false)
+  const [audioBlocked, setAudioBlocked] = useState(false)
   const [overlap, setOverlap] = useState(0)
   const [photo, setPhoto] = useState<string | null>(null)
   const [follow, setFollow] = useState('Ask what happened next.')
   const [teller, setTeller] = useState('them')
   const [done, setDone] = useState(false)
   const roomRef = useRef<Room | null>(null)
+  const audioElsRef = useRef<Set<HTMLMediaElement>>(new Set())
   const storyId = params.id || ''
   const elderToken = params.token || ''
+
+  const cleanupAudio = () => {
+    audioElsRef.current.forEach((el) => el.remove())
+    audioElsRef.current.clear()
+  }
+
+  const attachAudio = (track: RemoteTrack) => {
+    if (track.kind !== Track.Kind.Audio) return
+    const el = track.attach()
+    el.autoplay = true
+    el.setAttribute('playsinline', 'true')
+    document.body.appendChild(el)
+    audioElsRef.current.add(el)
+  }
+
+  const detachAudio = (track: RemoteTrack) => {
+    track.detach().forEach((el) => {
+      el.remove()
+      audioElsRef.current.delete(el)
+    })
+  }
+
+  const enableAudio = async () => {
+    const room = roomRef.current
+    if (!room) return
+    try {
+      await room.startAudio()
+      setAudioBlocked(false)
+    } catch {
+      setAudioBlocked(true)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -49,18 +83,36 @@ export function CallScreen({ elder = false }: { elder?: boolean }) {
         const join = elder
           ? await api<Join>(`/ask/${elderToken}/call`, { method: 'POST' })
           : await api<Join>(`/stories/${storyId}/call`, { token: familyToken, method: 'POST' })
+        if (cancelled) return
         if (join.mock === 'true' || join.url.startsWith('mock:')) {
           setStatus('On a local demo call. Stay together for one minute.')
           return
         }
         const room = new Room()
         roomRef.current = room
+        room.on(RoomEvent.TrackSubscribed, (track) => attachAudio(track))
+        room.on(RoomEvent.TrackUnsubscribed, (track) => detachAudio(track))
+        room.on(RoomEvent.AudioPlaybackStatusChanged, () => setAudioBlocked(!room.canPlaybackAudio))
         room.on(RoomEvent.Reconnecting, () => setStatus('Reconnecting…'))
         room.on(RoomEvent.Reconnected, () => setStatus('Connected'))
-        room.on(RoomEvent.Disconnected, () => setStatus('Call ended'))
+        room.on(RoomEvent.Disconnected, () => {
+          cleanupAudio()
+          setStatus('Call ended')
+        })
         room.on(RoomEvent.ParticipantConnected, () => setStatus('Connected'))
         room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => setSpeaking(speakers.length > 0))
         await room.connect(join.url, join.token)
+        if (cancelled) {
+          cleanupAudio()
+          void room.disconnect()
+          return
+        }
+        try {
+          await room.startAudio()
+          setAudioBlocked(!room.canPlaybackAudio)
+        } catch {
+          setAudioBlocked(true)
+        }
         await room.localParticipant.setMicrophoneEnabled(true)
         setStatus(room.remoteParticipants.size ? 'Connected' : 'Waiting for the other person…')
       } catch (err) {
@@ -71,7 +123,9 @@ export function CallScreen({ elder = false }: { elder?: boolean }) {
     void start()
     return () => {
       cancelled = true
+      cleanupAudio()
       void roomRef.current?.disconnect()
+      roomRef.current = null
     }
   }, [elder, elderToken, familyToken, storyId])
 
@@ -141,6 +195,11 @@ export function CallScreen({ elder = false }: { elder?: boolean }) {
           <p className="muted">{status}</p>
           <h1 className="mt-2 text-3xl">{follow}</h1>
           <p className="mt-2">Together for {overlap}s · 60s unlocks the ending</p>
+          {audioBlocked && (
+            <button className="btn mt-4" onClick={() => void enableAudio()}>
+              Tap to turn on sound
+            </button>
+          )}
           {!elder && (
             <a
               className="btn mt-4 inline-flex"
