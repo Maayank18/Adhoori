@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { useRecorder } from '../audio/useRecorder'
 import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { TicketButton } from '../components/cinema/TicketButton'
+import { VoiceThread, type ThreadReply } from '../components/cinema/VoiceThread'
 import { AppShell } from '../components/layout/AppShell'
 import { useSession } from '../store/session'
 
@@ -26,31 +26,16 @@ type MemoryData = {
   story: { id: string; status: string; follow_up: string | null } | null
 }
 
-type Reply = {
-  id: string
-  kind: string
-  author_name: string
-  text_content: string | null
-  reaction: string | null
-  audio_url: string | null
-  created_at: string
-}
-
-const REACTIONS = ['♥', '🥹', '🙏', '😂', '✨']
-
 export function MemoryScreen() {
   const { id } = useParams()
   const token = useSession((s) => s.token)
   const navigate = useNavigate()
-  const recorder = useRecorder()
 
   const [memory, setMemory] = useState<MemoryData | null>(null)
-  const [replies, setReplies] = useState<Reply[]>([])
-  const [replyText, setReplyText] = useState('')
+  const [replies, setReplies] = useState<ThreadReply[]>([])
   const [shareInfo, setShareInfo] = useState<{ share_url: string; whatsapp_url: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
 
   const load = useCallback(() => {
     if (!id || !token) return
@@ -60,7 +45,7 @@ export function MemoryScreen() {
         setError(null)
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not open this memory.'))
-    api<{ replies: Reply[] }>(`/memories/${id}/replies`, { token })
+    api<{ replies: ThreadReply[] }>(`/memories/${id}/replies`, { token })
       .then((res) => setReplies(res.replies))
       .catch(() => undefined)
   }, [id, token])
@@ -76,45 +61,6 @@ export function MemoryScreen() {
   const markHeard = () => {
     if (!id || !token || !memory || memory.heard) return
     void api(`/memories/${id}/heard`, { token, method: 'POST' }).catch(() => undefined)
-  }
-
-  const sendReaction = async (emoji: string) => {
-    if (!id || !token) return
-    const form = new FormData()
-    form.append('kind', 'reaction')
-    form.append('reaction', emoji)
-    await api(`/memories/${id}/replies`, { token, form })
-    load()
-  }
-
-  const sendTextReply = async () => {
-    if (!id || !token || !replyText.trim()) return
-    setBusy(true)
-    try {
-      const form = new FormData()
-      form.append('kind', 'text')
-      form.append('text_content', replyText.trim())
-      await api(`/memories/${id}/replies`, { token, form })
-      setReplyText('')
-      load()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const sendVoiceReply = async () => {
-    if (!id || !token || !recorder.blob) return
-    setBusy(true)
-    try {
-      const form = new FormData()
-      form.append('kind', 'voice')
-      form.append('file', recorder.blob, 'reply.webm')
-      await api(`/memories/${id}/replies`, { token, form })
-      recorder.reset()
-      load()
-    } finally {
-      setBusy(false)
-    }
   }
 
   const createShare = async () => {
@@ -242,74 +188,18 @@ export function MemoryScreen() {
             )}
           </div>
 
-          {/* Inline Replies Panel */}
-          <aside className="dark-card flex flex-col gap-4 md:col-span-5">
-            <div>
-              <h2 className="display text-2xl">Reply right here</h2>
-              <p className="muted text-xs">Send a reaction, a note, or your own voice.</p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {REACTIONS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => void sendReaction(emoji)}
-                  className="flex h-10 w-10 items-center justify-center rounded-full border border-[#F6EFE2]/20 bg-[#0E0F22]/70 text-lg hover:border-[#F2A33A]"
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-
-            <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
-              {replies.length === 0 ? (
-                <p className="muted text-sm">No replies yet. Be the first to respond.</p>
-              ) : (
-                replies.map((r) => (
-                  <div key={r.id} className="rounded-xl bg-[#0E0F22]/75 px-3 py-2 text-sm">
-                    <p className="text-xs font-bold text-[#F2A33A]">{r.author_name}</p>
-                    {r.kind === 'reaction' && <p className="text-2xl">{r.reaction}</p>}
-                    {r.text_content && <p className="mt-0.5 text-[#F6EFE2]">{r.text_content}</p>}
-                    {r.audio_url && <audio className="mt-1.5 w-full" controls src={r.audio_url} />}
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="grid gap-2 border-t border-[#F6EFE2]/12 pt-3">
-              <div className="flex gap-2">
-                <input
-                  className="field !py-2 !text-sm"
-                  placeholder="Write a warm reply…"
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                />
-                <button type="button" className="btn !min-h-10 !px-4 !text-xs" disabled={busy || !replyText.trim()} onClick={() => void sendTextReply()}>
-                  Send
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className={`btn ${recorder.recording ? 'danger' : 'secondary'} !min-h-10 !px-4 !text-xs flex-1`}
-                  onClick={() => {
-                    if (recorder.recording) recorder.stop()
-                    else {
-                      recorder.reset()
-                      void recorder.start()
-                    }
-                  }}
-                >
-                  {recorder.recording ? 'Stop voice reply' : 'Record voice reply'}
-                </button>
-                {recorder.blob && !recorder.recording && (
-                  <button type="button" className="btn !min-h-10 !px-4 !text-xs" disabled={busy} onClick={() => void sendVoiceReply()}>
-                    Send voice
-                  </button>
-                )}
-              </div>
-            </div>
+          {/* Voice-first reply thread */}
+          <aside className="md:col-span-5">
+            <VoiceThread
+              endpoint={`/memories/${memory.id}/replies`}
+              replies={replies}
+              title="Reply by voice"
+              subtitle={`Answer ${memory.author?.name || 'them'} with your real voice, note, or reaction.`}
+              onRefresh={load}
+              onReplyUpdate={(replyId, tr) => {
+                setReplies((prev) => prev.map((r) => (r.id === replyId ? { ...r, translated: tr } : r)))
+              }}
+            />
           </aside>
         </div>
       )}

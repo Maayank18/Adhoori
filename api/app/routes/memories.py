@@ -16,6 +16,8 @@ from app.routes.home import can_view_memory
 from app.routes.identity import _notify
 from app.security import public_media_url
 from app.services import audio as audio_svc
+from app.services import sarvam
+from app.services.budget import named_lock
 from app.services.pipeline import permitted_audio, process_story
 from app.storage import check_audio, check_image, get_storage
 
@@ -24,6 +26,28 @@ router = APIRouter()
 ALLOWED_VISIBILITY = {"private", "circle", "selected", "all"}
 ALLOWED_CIRCLES = {"family", "friends", "others"}
 ALLOWED_REACTIONS = {"♥", "🥹", "🙏", "😂", "✨"}
+
+
+def _base_lang(code: str | None) -> str:
+    return (code or "hi-IN").split("-", 1)[0].strip().lower()
+
+
+def _room_key(a: str, b: str) -> str:
+    left, right = sorted([a, b])
+    return f"{left}__{right}"
+
+
+def _member_has_voice_consent(member_id: str) -> bool:
+    row = get_db().one(
+        "select 1 as ok from consents where member_id = ? and granted = 1 and revoked_at is null limit 1",
+        (member_id,),
+    )
+    return bool(row)
+
+
+class ReplyTranslateRequest(BaseModel):
+    language: str | None = None
+    mode: str = "voice"
 
 
 class VisibilityUpdate(BaseModel):
@@ -375,6 +399,11 @@ def delete_memory(memory_id: str, auth: dict = Depends(require_member)):
     if memory["author_id"] != me["id"]:
         raise AppError("forbidden", "Only the author can delete this memory.", 403)
     get_storage().delete_prefix(f"{family['id']}/memories/{memory_id}")
+    get_storage().delete_prefix(f"{family['id']}/replies/{memory_id}")
+    reply_rows = db.query("select id from replies where target_type = 'memory' and target_id = ?", (memory_id,))
+    for rr in reply_rows:
+        db.execute("delete from reply_translations where reply_id = ?", (rr["id"],))
+        db.execute("delete from reply_meta where reply_id = ?", (rr["id"],))
     db.execute("delete from replies where target_type = 'memory' and target_id = ?", (memory_id,))
     db.execute("delete from share_links where memory_id = ?", (memory_id,))
     db.execute("delete from memory_visibility where memory_id = ?", (memory_id,))
@@ -382,7 +411,57 @@ def delete_memory(memory_id: str, auth: dict = Depends(require_member)):
     return {"ok": True}
 
 
-def _list_replies(target_type: str, target_id: str, family_id: str) -> list[dict]:
+def _serialize_reply(r: dict, names: dict[str, str], viewer_lang: str, consent_cache: dict[str, bool]) -> dict:
+    db = get_db()
+    meta = db.one("select peaks_json, duration_ms, transcript from reply_meta where reply_id = ?", (r["id"],))
+    peaks = loads(meta["peaks_json"], []) if meta else []
+    duration_ms = int(meta["duration_ms"] or 0) if meta else 0
+    transcript = meta["transcript"] if meta else None
+
+    src_lang = r.get("language") or "hi-IN"
+    same_lang = _base_lang(src_lang) == _base_lang(viewer_lang)
+
+    author_id = r["author_id"]
+    if author_id not in consent_cache:
+        member_row = db.one("select voice_id from members where id = ?", (author_id,))
+        has_voice_id = bool(member_row and member_row.get("voice_id"))
+        consent_cache[author_id] = bool(has_voice_id and _member_has_voice_consent(author_id))
+
+    tr_row = db.one(
+        "select language, translated_text, audio_path, peaks_json, cloned, note from reply_translations where reply_id = ? and language = ?",
+        (r["id"], viewer_lang),
+    )
+    translated = None
+    if tr_row:
+        translated = {
+            "language": tr_row["language"],
+            "text": tr_row["translated_text"],
+            "audio_url": public_media_url(tr_row["audio_path"]) if tr_row.get("audio_path") else None,
+            "peaks": loads(tr_row["peaks_json"], []) or [],
+            "cloned": bool(tr_row.get("cloned")),
+            "note": tr_row.get("note"),
+        }
+
+    return {
+        "id": r["id"],
+        "kind": r["kind"],
+        "author_id": author_id,
+        "author_name": names.get(author_id, "Family"),
+        "text_content": r["text_content"],
+        "reaction": r["reaction"],
+        "audio_url": public_media_url(r["audio_path"]) if r.get("audio_path") else None,
+        "peaks": peaks if isinstance(peaks, list) else [],
+        "duration_ms": duration_ms,
+        "language": src_lang,
+        "same_language": same_lang,
+        "transcript": transcript,
+        "translated": translated,
+        "can_translate_in_voice": bool(r["kind"] == "voice" and not same_lang and consent_cache[author_id]),
+        "created_at": r["created_at"],
+    }
+
+
+def _list_replies(target_type: str, target_id: str, family_id: str, viewer_lang: str = "hi-IN") -> list[dict]:
     db = get_db()
     members = db.query("select id, name from members where family_id = ?", (family_id,))
     names = {m["id"]: m["name"] for m in members}
@@ -390,21 +469,8 @@ def _list_replies(target_type: str, target_id: str, family_id: str) -> list[dict
         "select * from replies where target_type = ? and target_id = ? order by created_at asc",
         (target_type, target_id),
     )
-    out = []
-    for r in rows:
-        out.append(
-            {
-                "id": r["id"],
-                "kind": r["kind"],
-                "author_id": r["author_id"],
-                "author_name": names.get(r["author_id"], "Family"),
-                "text_content": r["text_content"],
-                "reaction": r["reaction"],
-                "audio_url": public_media_url(r["audio_path"]) if r.get("audio_path") else None,
-                "created_at": r["created_at"],
-            }
-        )
-    return out
+    consent_cache: dict[str, bool] = {}
+    return [_serialize_reply(r, names, viewer_lang, consent_cache) for r in rows]
 
 
 async def _create_reply(
@@ -418,15 +484,51 @@ async def _create_reply(
     audio_file: UploadFile | None,
 ) -> dict:
     db = get_db()
+    settings = get_settings()
     family = auth["family"]
     me = auth["member"]
     audio_path = None
+    peaks: list[float] = []
+    duration_ms = 0
+    reply_id = new_id()
+
     if kind == "voice":
         if audio_file is None:
             raise AppError("missing_audio", "Please record a voice reply.", 400)
         data = await audio_file.read()
         check_audio(len(data))
-        audio_path = f"{family['id']}/replies/{target_id}/{secrets.token_hex(8)}.webm"
+        suffix = "webm"
+        if audio_file.filename and "." in audio_file.filename:
+            suffix = audio_file.filename.rsplit(".", 1)[-1][:8].lower()
+            if not suffix.isalnum():
+                suffix = "webm"
+
+        # Compute real duration and 64-bar waveform locally (zero AI cost).
+        work_dir = settings.data_dir / "work" / f"reply-{reply_id}"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        raw = work_dir / f"source.{suffix}"
+        wav = work_dir / "converted.wav"
+        try:
+            raw.write_bytes(data)
+            try:
+                audio_svc.convert_to_wav(raw, wav)
+                duration_ms = int(audio_svc.duration_ms(wav))
+                if duration_ms > (settings.max_short_audio_seconds + 5) * 1000:
+                    raise AppError(
+                        "audio_too_long",
+                        f"Please keep voice replies under {settings.max_short_audio_seconds} seconds.",
+                        400,
+                    )
+                peaks = audio_svc.compute_peaks(wav, bars=64)
+            except AppError:
+                raise
+            except Exception:
+                peaks = [0.28] * 64
+        finally:
+            raw.unlink(missing_ok=True)
+            wav.unlink(missing_ok=True)
+
+        audio_path = f"{family['id']}/replies/{target_id}/{secrets.token_hex(8)}.{suffix}"
         get_storage().save(audio_path, data)
     elif kind == "reaction":
         if reaction not in ALLOWED_REACTIONS:
@@ -437,7 +539,7 @@ async def _create_reply(
     else:
         raise AppError("invalid_kind", "Reply kind must be voice, text, or reaction.", 400)
 
-    reply_id = new_id()
+    now = utcnow()
     db.execute(
         """
         insert into replies (id, family_id, target_type, target_id, author_id, kind, text_content, reaction, audio_path, language, created_at)
@@ -454,11 +556,22 @@ async def _create_reply(
             reaction or None,
             audio_path,
             me["language"],
-            utcnow(),
+            now,
         ),
     )
-    route = f"/memory/{target_id}" if target_type == "memory" else f"/story/{target_id}"
-    summary = reaction if kind == "reaction" else (text_content.strip()[:80] if kind == "text" else "Sent a voice reply")
+    if kind == "voice":
+        db.execute(
+            "insert or replace into reply_meta (reply_id, peaks_json, duration_ms, transcript, created_at) values (?, ?, ?, ?, ?)",
+            (reply_id, dumps(peaks), duration_ms, None, now),
+        )
+
+    if target_type == "memory":
+        route = f"/memory/{target_id}"
+    elif target_type == "story":
+        route = f"/story/{target_id}"
+    else:
+        route = f"/aangan/{me['id']}"
+    summary = reaction if kind == "reaction" else (text_content.strip()[:80] if kind == "text" else "Sent a voice note")
     _notify(
         family["id"],
         owner_id,
@@ -468,13 +581,13 @@ async def _create_reply(
         route,
         actor_id=me["id"],
     )
-    return {"id": reply_id, "ok": True}
+    return {"id": reply_id, "ok": True, "duration_ms": duration_ms, "peaks": peaks}
 
 
 @router.get("/memories/{memory_id}/replies")
 def get_memory_replies(memory_id: str, auth: dict = Depends(require_member)):
     _memory_or_403(memory_id, auth["member"]["id"], auth["family"]["id"])
-    return {"replies": _list_replies("memory", memory_id, auth["family"]["id"])}
+    return {"replies": _list_replies("memory", memory_id, auth["family"]["id"], auth["member"]["language"])}
 
 
 @router.post("/memories/{memory_id}/replies")
@@ -495,7 +608,7 @@ def get_story_replies(story_id: str, auth: dict = Depends(require_member)):
     story = get_db().one("select id from stories where id = ? and family_id = ?", (story_id, auth["family"]["id"]))
     if not story:
         raise AppError("not_found", "Story not found.", 404)
-    return {"replies": _list_replies("story", story_id, auth["family"]["id"])}
+    return {"replies": _list_replies("story", story_id, auth["family"]["id"], auth["member"]["language"])}
 
 
 @router.post("/stories/{story_id}/replies")
@@ -512,6 +625,212 @@ async def add_story_reply(
         raise AppError("not_found", "Story not found.", 404)
     owner = story["teller_id"] if auth["member"]["id"] == story["asker_id"] else story["asker_id"]
     return await _create_reply("story", story_id, owner, auth, kind, text_content, reaction, file)
+
+
+@router.get("/aangan/rooms/{member_id}/replies")
+def get_room_replies(member_id: str, auth: dict = Depends(require_member)):
+    db = get_db()
+    family = auth["family"]
+    me = auth["member"]
+    if member_id == me["id"]:
+        raise AppError("invalid_target", "Cannot open a voice thread with yourself.", 400)
+    person = db.one("select id from members where id = ? and family_id = ?", (member_id, family["id"]))
+    if not person:
+        raise AppError("not_found", "Person not found in your Aangan.", 404)
+    key = _room_key(me["id"], member_id)
+    return {"replies": _list_replies("room", key, family["id"], me["language"])}
+
+
+@router.post("/aangan/rooms/{member_id}/replies")
+async def add_room_reply(
+    member_id: str,
+    kind: str = Form(...),
+    text_content: str = Form(default=""),
+    reaction: str = Form(default=""),
+    file: UploadFile | None = File(default=None),
+    auth: dict = Depends(require_member),
+):
+    db = get_db()
+    family = auth["family"]
+    me = auth["member"]
+    if member_id == me["id"]:
+        raise AppError("invalid_target", "Cannot send a voice note to yourself.", 400)
+    person = db.one("select id from members where id = ? and family_id = ?", (member_id, family["id"]))
+    if not person:
+        raise AppError("not_found", "Person not found in your Aangan.", 404)
+    key = _room_key(me["id"], member_id)
+    return await _create_reply("room", key, member_id, auth, kind, text_content, reaction, file)
+
+
+@router.post("/replies/{reply_id}/translate")
+def translate_reply(reply_id: str, body: ReplyTranslateRequest | None = None, auth: dict = Depends(require_member)):
+    """On-demand, permanently cached voice/text translation for a real human voice reply.
+
+    Lowest possible API cost:
+    - Same base language -> returns original audio directly (zero API calls).
+    - Cache hit in reply_translations -> returns saved audio/text immediately (zero API calls).
+    - Transcript cached in reply_meta -> translating into another language skips STT.
+    - Reuses member's existing voice_id (zero create_voice cost) and ONLY clones with active consent.
+    - Never fabricates or chats as the speaker.
+    """
+    db = get_db()
+    storage = get_storage()
+    settings = get_settings()
+    family = auth["family"]
+    me = auth["member"]
+
+    reply = db.one("select * from replies where id = ? and family_id = ?", (reply_id, family["id"]))
+    if not reply:
+        raise AppError("not_found", "Reply not found.", 404)
+    if reply["kind"] != "voice" or not reply.get("audio_path"):
+        raise AppError("not_voice", "Only voice replies can be translated here.", 400)
+
+    # Server-side permission check for the reply's parent target.
+    t_type = reply["target_type"]
+    t_id = reply["target_id"]
+    if t_type == "memory":
+        _memory_or_403(t_id, me["id"], family["id"])
+    elif t_type == "story":
+        story = db.one("select id from stories where id = ? and family_id = ?", (t_id, family["id"]))
+        if not story:
+            raise AppError("forbidden", "You do not have access to this reply.", 403)
+    elif t_type == "room":
+        if me["id"] not in set(t_id.split("__")):
+            raise AppError("forbidden", "You do not have access to this conversation.", 403)
+    else:
+        raise AppError("forbidden", "Unsupported reply target.", 403)
+
+    src_lang = reply.get("language") or "hi-IN"
+    target_lang = (body.language if body and body.language else me["language"]) or "hi-IN"
+    want_voice = (body.mode if body else "voice") != "text"
+
+    # Zero-cost fast path 1: same language.
+    if _base_lang(src_lang) == _base_lang(target_lang):
+        return {
+            "skipped": True,
+            "reason": "same_language",
+            "audio_url": public_media_url(reply["audio_path"]),
+            "cloned": False,
+        }
+
+    # Zero-cost fast path 2: cached translation for this target language.
+    cached = db.one(
+        "select language, translated_text, audio_path, peaks_json, cloned, note from reply_translations where reply_id = ? and language = ?",
+        (reply_id, target_lang),
+    )
+    if cached and (not want_voice or cached.get("audio_path") or cached.get("note")):
+        return {
+            "language": cached["language"],
+            "text": cached["translated_text"],
+            "audio_url": public_media_url(cached["audio_path"]) if cached.get("audio_path") else None,
+            "peaks": loads(cached["peaks_json"], []) or [],
+            "cloned": bool(cached.get("cloned")),
+            "note": cached.get("note"),
+            "cached": True,
+        }
+
+    # Concurrency guard prevents accidental double-billing on rapid taps.
+    with named_lock(f"reply-tr:{reply_id}:{target_lang}") as acquired:
+        if not acquired:
+            raise AppError("busy", "Translation is already in progress. Please wait a moment.", 409)
+
+        work_dir = settings.data_dir / "work" / f"reply-tr-{reply_id}-{target_lang}"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        raw_path = work_dir / "source.webm"
+        wav_path = work_dir / "source.wav"
+        out_wav = work_dir / "translated.wav"
+        try:
+            # Step 1: reuse cached transcript if already transcribed for another language.
+            meta = db.one("select transcript from reply_meta where reply_id = ?", (reply_id,))
+            transcript = (meta["transcript"] if meta else None) or ""
+            if not transcript.strip():
+                audio_bytes = storage.read(reply["audio_path"])
+                raw_path.write_bytes(audio_bytes)
+                try:
+                    audio_svc.convert_to_wav(raw_path, wav_path)
+                    stt_input = wav_path
+                except Exception:
+                    stt_input = raw_path
+                member_names = [m["name"] for m in db.query("select name from members where family_id = ?", (family["id"],))]
+                stt = sarvam.transcribe_wav(
+                    stt_input,
+                    language=src_lang,
+                    mode="codemix",
+                    keyterms=member_names,
+                    family_id=family["id"],
+                )
+                transcript = (stt.get("transcript") or "").strip()
+                if not transcript:
+                    raise AppError("empty_transcript", "Could not hear clear speech in this voice note.", 422)
+                if meta:
+                    db.execute("update reply_meta set transcript = ? where reply_id = ?", (transcript, reply_id))
+                else:
+                    db.execute(
+                        "insert into reply_meta (reply_id, peaks_json, duration_ms, transcript, created_at) values (?, ?, ?, ?, ?)",
+                        (reply_id, "[]", 0, transcript, utcnow()),
+                    )
+
+            # Step 2: translate text once and keep family names intact.
+            member_names = [m["name"] for m in db.query("select name from members where family_id = ?", (family["id"],))]
+            translated_text = sarvam.translate_text(
+                transcript,
+                source=src_lang,
+                target=target_lang,
+                names=member_names,
+                family_id=family["id"],
+            ).strip()
+
+            # Step 3: optionally synthesize ONLY with active recorded consent & saved voice_id.
+            audio_path = None
+            peaks: list[float] = []
+            cloned = False
+            note: str | None = None
+
+            if want_voice:
+                author = db.one("select id, name, voice_id from members where id = ?", (reply["author_id"],))
+                has_consent = _member_has_voice_consent(reply["author_id"])
+                voice_id = author.get("voice_id") if author else None
+                if not has_consent:
+                    note = "Original voice kept (speaker has not given voice-cloning permission). Showing translated text."
+                elif not voice_id:
+                    note = "No saved voice profile yet for this speaker. Showing translated text and original audio."
+                else:
+                    try:
+                        sarvam.clone_speech(voice_id, translated_text, target_lang, out_wav, family_id=family["id"])
+                        out_bytes = out_wav.read_bytes()
+                        audio_path = f"{family['id']}/replies/{t_id}/tr-{reply_id}-{target_lang}-{secrets.token_hex(4)}.wav"
+                        storage.save(audio_path, out_bytes)
+                        try:
+                            peaks = audio_svc.compute_peaks(out_wav, bars=64)
+                        except Exception:
+                            peaks = [0.3] * 64
+                        cloned = True
+                    except Exception:
+                        note = "Translated voice unavailable right now. Showing translated text and original audio."
+
+            db.execute(
+                """
+                insert or replace into reply_translations
+                  (reply_id, language, translated_text, audio_path, peaks_json, cloned, note, created_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (reply_id, target_lang, translated_text, audio_path, dumps(peaks), 1 if cloned else 0, note, utcnow()),
+            )
+
+            return {
+                "language": target_lang,
+                "text": translated_text,
+                "transcript": transcript,
+                "audio_url": public_media_url(audio_path) if audio_path else None,
+                "peaks": peaks,
+                "cloned": cloned,
+                "note": note,
+                "cached": False,
+            }
+        finally:
+            raw_path.unlink(missing_ok=True)
+            wav_path.unlink(missing_ok=True)
+            out_wav.unlink(missing_ok=True)
 
 
 @router.get("/notifications")

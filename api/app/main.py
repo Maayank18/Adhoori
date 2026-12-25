@@ -44,7 +44,7 @@ def _is_expensive_path(path: str, method: str) -> bool:
         return False
     if path in {"/transcribe", "/voice-command"}:
         return True
-    if path.endswith(("/answer", "/retry", "/question-voice", "/cut", "/call")):
+    if path.endswith(("/answer", "/retry", "/question-voice", "/cut", "/call", "/translate")):
         return True
     return False
 

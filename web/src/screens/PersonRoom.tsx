@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { PosterCard } from '../components/cinema/PosterCard'
 import { TicketButton } from '../components/cinema/TicketButton'
+import { VoiceThread, type ThreadReply } from '../components/cinema/VoiceThread'
 import { AppShell } from '../components/layout/AppShell'
 import { useSession } from '../store/session'
 
@@ -19,7 +20,15 @@ export function PersonRoomScreen() {
   const token = useSession((s) => s.token)
   const navigate = useNavigate()
   const [room, setRoom] = useState<RoomPayload | null>(null)
+  const [voiceReplies, setVoiceReplies] = useState<ThreadReply[]>([])
   const [error, setError] = useState<string | null>(null)
+
+  const loadReplies = useCallback(() => {
+    if (!token || !memberId) return
+    api<{ replies: ThreadReply[] }>(`/aangan/rooms/${memberId}/replies`, { token })
+      .then((res) => setVoiceReplies(res.replies))
+      .catch(() => undefined)
+  }, [token, memberId])
 
   const load = useCallback(() => {
     if (!token || !memberId) {
@@ -32,7 +41,8 @@ export function PersonRoomScreen() {
         setError(null)
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not open this room.'))
-  }, [token, memberId, navigate])
+    loadReplies()
+  }, [token, memberId, navigate, loadReplies])
 
   useEffect(() => {
     load()
@@ -127,7 +137,7 @@ export function PersonRoomScreen() {
           </section>
 
           <section>
-            <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.24em] text-[#5E8C6A]">
+            <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.24em] text-[#96CCA5]">
               Our shared stories
             </h2>
             {room.shared_stories.length > 0 ? (
@@ -143,15 +153,27 @@ export function PersonRoomScreen() {
                 ))}
               </div>
             ) : (
-              <div className="dark-card text-sm text-[#F6EFE2]/75">
+              <div className="rounded-2xl border border-dashed border-[#F6EFE2]/16 bg-[#161730]/60 px-5 py-4 text-sm text-[#F6EFE2]/75">
                 No shared stories yet.{' '}
-                <Link to="/share-memory" className="text-[#F2A33A] underline">
+                <Link to="/share-memory" className="text-[#F6B95E] underline">
                   Share a memory
                 </Link>
                 .
               </div>
             )}
           </section>
+
+          <VoiceThread
+            endpoint={`/aangan/rooms/${room.person.id}/replies`}
+            replies={voiceReplies}
+            title={`Voice notes with ${room.person.name}`}
+            subtitle="Exchange real voice notes right here — zero AI cost in the same language."
+            emptyText={`Send ${room.person.name} a short voice note to say hello.`}
+            onRefresh={loadReplies}
+            onReplyUpdate={(replyId, tr) => {
+              setVoiceReplies((prev) => prev.map((r) => (r.id === replyId ? { ...r, translated: tr } : r)))
+            }}
+          />
         </div>
       )}
     </AppShell>

@@ -244,6 +244,24 @@ class Database:
                       read_at text,
                       created_at text not null
                     );
+                    create table if not exists reply_meta (
+                      reply_id text primary key,
+                      peaks_json text not null default '[]',
+                      duration_ms integer not null default 0,
+                      transcript text,
+                      created_at text not null
+                    );
+                    create table if not exists reply_translations (
+                      reply_id text not null,
+                      language text not null,
+                      translated_text text not null,
+                      audio_path text,
+                      peaks_json text not null default '[]',
+                      cloned integer not null default 0,
+                      note text,
+                      created_at text not null,
+                      primary key (reply_id, language)
+                    );
                     """
                 )
                 conn.commit()
