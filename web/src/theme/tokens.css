@@ -1,0 +1,25 @@
+:root {
+  --night: #0e0f22;
+  --indigo: #1b1c3a;
+  --marigold: #f2a33a;
+  --cream: #f6efe2;
+  --curtain: #8e2f2a;
+  --tulsi: #5e8c6a;
+  --terracotta: #c8644a;
+  --ink: #241c16;
+  --dusk: #12132a;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --font-display: "Rozha One", "Noto Serif Devanagari", "Noto Serif Tamil", "Noto Serif Telugu", "Noto Serif Bengali", Georgia, serif;
+  --font-body: Mukta, "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gurmukhi", sans-serif;
+
+  --ease-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-curtain: cubic-bezier(0.7, 0, 0.3, 1);
+}

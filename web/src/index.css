@@ -1,16 +1,10 @@
 @import "tailwindcss";
+@import "./theme/tokens.css";
 
 :root {
-  --indigo: #1b1c3a;
-  --marigold: #f2a33a;
-  --cream: #f6efe2;
-  --terracotta: #c8644a;
-  --green: #5e8c6a;
-  --ink: #241c16;
-  --dusk: #12132a;
-  font-family: Mukta, "Noto Sans Devanagari", "Noto Sans Tamil", sans-serif;
+  font-family: var(--font-body);
   color: var(--cream);
-  background: var(--indigo);
+  background: var(--night);
 }
 
 * {
@@ -27,17 +21,31 @@ body,
 
 body {
   background:
-    radial-gradient(circle at 20% 0%, rgba(242, 163, 58, 0.16), transparent 32%),
-    radial-gradient(circle at 80% 10%, rgba(200, 100, 74, 0.12), transparent 28%),
-    linear-gradient(180deg, #1b1c3a 0%, #12132a 100%);
+    radial-gradient(circle at 20% 0%, rgba(242, 163, 58, 0.14), transparent 36%),
+    radial-gradient(circle at 80% 10%, rgba(142, 47, 42, 0.12), transparent 32%),
+    linear-gradient(180deg, var(--indigo) 0%, var(--night) 100%);
+  color: var(--cream);
+  overflow-x: hidden;
+}
+
+/* Desktop theatre framing: centre a 480px screen with dim surroundings */
+.theatre-shell {
+  min-height: 100dvh;
+  width: 100%;
+  margin: 0 auto;
+  max-width: 480px;
+  position: relative;
+  background: linear-gradient(180deg, rgba(27, 28, 58, 0.72) 0%, rgba(14, 15, 34, 0.96) 100%);
+  box-shadow: 0 0 80px rgba(0, 0, 0, 0.55);
 }
 
 h1,
 h2,
 h3,
 .display {
-  font-family: Fraunces, Georgia, serif;
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: 0.01em;
 }
 
 button,
@@ -54,16 +62,25 @@ button {
 .screen {
   min-height: 100dvh;
   padding: 20px 16px 32px;
-  max-width: 720px;
+  width: 100%;
+  max-width: 480px;
   margin: 0 auto;
 }
 
 .card {
   background: rgba(246, 239, 226, 0.96);
   color: var(--ink);
-  border-radius: 24px;
+  border-radius: 22px;
   padding: 20px;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.3);
+}
+
+.dark-card {
+  background: rgba(27, 28, 58, 0.88);
+  color: var(--cream);
+  border: 1px solid rgba(246, 239, 226, 0.14);
+  border-radius: 22px;
+  padding: 18px;
 }
 
 .btn {
@@ -73,37 +90,84 @@ button {
   padding: 12px 20px;
   font-weight: 700;
   background: var(--marigold);
-  color: var(--indigo);
+  color: var(--night);
+  transition: transform 120ms ease-out, opacity 200ms ease-out;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .btn.secondary {
-  background: transparent;
+  background: rgba(14, 15, 34, 0.45);
   color: var(--cream);
   border: 1px solid rgba(246, 239, 226, 0.35);
 }
 
 .btn.ghost {
-  background: rgba(27, 28, 58, 0.08);
+  background: rgba(27, 28, 58, 0.1);
   color: var(--ink);
 }
 
+.btn.tulsi {
+  background: var(--tulsi);
+  color: var(--cream);
+}
+
 .btn.danger {
-  background: var(--terracotta);
-  color: white;
+  background: var(--curtain);
+  color: var(--cream);
 }
 
 .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ticket-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 54px;
+  width: 100%;
+  padding: 12px 24px;
+  border: 1.5px dashed rgba(14, 15, 34, 0.35);
+  background: var(--marigold);
+  color: var(--night);
+  font-weight: 700;
+  font-size: 17px;
+  border-radius: 10px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+  transition: transform 120ms ease-out, opacity 200ms ease-out;
+  -webkit-mask-image:
+    radial-gradient(circle 9px at 0 50%, transparent 98%, black 100%),
+    radial-gradient(circle 9px at 100% 50%, transparent 98%, black 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 9px at 0 50%, transparent 98%, black 100%),
+    radial-gradient(circle 9px at 100% 50%, transparent 98%, black 100%);
+  mask-composite: intersect;
+}
+
+.ticket-btn:active:not(:disabled) {
+  transform: scale(0.97) translateY(1px);
+}
+
+.ticket-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
 .field {
   width: 100%;
-  border: 1px solid rgba(27, 28, 58, 0.16);
-  border-radius: 16px;
+  border: 1px solid rgba(27, 28, 58, 0.2);
+  border-radius: 14px;
   padding: 12px 14px;
   background: white;
   color: var(--ink);
+  font-size: 17px;
 }
 
 .muted {
@@ -111,30 +175,90 @@ button {
 }
 
 .elder {
-  font-size: 20px;
-  line-height: 1.45;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 1.48;
+  min-height: 100dvh;
 }
 
 .elder .btn,
-.elder button {
-  min-height: 64px;
+.elder button.elder-action {
+  min-height: 72px;
   font-size: 22px;
 }
 
 .sepia {
-  filter: sepia(0.72) saturate(0.7) contrast(0.95);
+  filter: sepia(0.76) saturate(0.72) contrast(0.96);
 }
 
 .translated-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(242, 163, 58, 0.18);
-  color: #8a5a12;
+  background: rgba(242, 163, 58, 0.2);
+  color: var(--marigold);
+  border: 1px solid rgba(242, 163, 58, 0.45);
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   font-size: 13px;
   font-weight: 700;
+}
+
+.film-sprockets {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(246, 239, 226, 0.22) 0px,
+    rgba(246, 239, 226, 0.22) 10px,
+    transparent 10px,
+    transparent 20px
+  );
+  height: 5px;
+}
+
+@keyframes reel-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.reel-spin {
+  animation: reel-spin 4s linear infinite;
+}
+
+@keyframes dust-drift {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translate3d(14px, -18px, 0);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(-8px, -34px, 0);
+    opacity: 0.15;
+  }
+}
+
+.dust-dot {
+  animation: dust-drift 6.5s ease-in-out infinite;
+}
+
+@keyframes kb-zoom {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.12);
+  }
+}
+
+.ken-burns {
+  animation: kb-zoom 18s linear forwards;
 }
 
 @media (max-width: 360px) {
@@ -144,10 +268,12 @@ button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  .ken-burns,
+  .reel-spin,
+  .dust-dot {
     animation: none !important;
-    transition: none !important;
+  }
+  * {
+    scroll-behavior: auto !important;
   }
 }
