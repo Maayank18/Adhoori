@@ -22,10 +22,15 @@ GRIEF_MARKERS = (
 )
 
 
-def words_to_sentences(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def words_to_sentences(words: list[dict[str, Any]], pause_split_ms: int = 700) -> list[dict[str, Any]]:
     sentences: list[dict[str, Any]] = []
     buf: list[dict[str, Any]] = []
-    for word in words:
+    for i, word in enumerate(words):
+        if buf and word.get("start") is not None and buf[-1].get("end") is not None:
+            gap_ms = (float(word["start"]) - float(buf[-1]["end"])) * 1000
+            if gap_ms > pause_split_ms:
+                sentences.append(_sentence_from_words(len(sentences) + 1, buf))
+                buf = []
         buf.append(word)
         text = str(word.get("text") or "")
         if re.search(r"[।.!?؟]$", text):
@@ -90,10 +95,21 @@ def numbered_sentences_prompt(sentences: list[dict[str, Any]]) -> str:
 
 
 CUT_PROMPT = """You are editing a family story told aloud. Below are numbered sentences
-with end times. Choose the sentence after which a listener would most want
-to know what happens next. Do not reveal the outcome. Do not invent or
-change any words. Stay between 35% and 70% of the duration.
+with end times. Propose 3 candidate cut sentences after which a listener would
+most want to know what happens next, each with a short reason. Pick the best
+one as "cut_after". Do not reveal the outcome. Do not invent or change any
+words. Stay between 35% and 70% of the duration.
 If the story contains grief, illness or violence, set "suspense" to false.
 Return only JSON:
-{"cut_after": 7, "title": "...", "follow_up": "...", "suspense": true}
+{
+  "cut_after": 7,
+  "title": "...",
+  "follow_up": "...",
+  "suspense": true,
+  "candidates": [
+    {"cut_after": 7, "reason": "..."},
+    {"cut_after": 5, "reason": "..."},
+    {"cut_after": 6, "reason": "..."}
+  ]
+}
 """

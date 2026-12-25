@@ -83,11 +83,13 @@ def elder_page(token: str):
         consent_prompt_row = {"path": path}
 
     consent = db.one("select granted from consents where story_id = ? order by created_at desc", (story["id"],))
+    preview_row = db.one("select * from audio where story_id = ? and kind = ?", (story["id"], "part1"))
     return {
         "story_id": story["id"],
         "status": story["status"],
         "question": spoken,
         "question_original": question,
+        "question_cloned": bool(pipeline.get("question_cloned")),
         "asker_name": asker["name"] if asker else "",
         "teller_name": teller["name"] if teller else "",
         "language": teller_lang,
@@ -95,8 +97,64 @@ def elder_page(token: str):
         "question_audio_url": public_media_url(audio_row["path"]),
         "consent_prompt_audio_url": public_media_url(consent_prompt_row["path"]),
         "consent_granted": None if not consent else bool(consent["granted"]),
+        "clone_preview_url": public_media_url(preview_row["path"]) if preview_row and pipeline.get("cloned") else None,
+        "clone_approved": pipeline.get("clone_approved"),
+        "cut_candidates": pipeline.get("cut_candidates") or [],
         "follow_up": story["follow_up"],
     }
+
+
+@router.post("/ask/{token}/approve-voice")
+def approve_voice(token: str, approved: bool = Form(...)):
+    """Allow the teller to approve or reject the previewed cloned voice."""
+    _, story = _story_for_token(token)
+    db = get_db()
+    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    pipeline["clone_approved"] = bool(approved)
+    if not approved:
+        orig_p1 = db.one("select * from audio where story_id = ? and kind = ?", (story["id"], "part1_original"))
+        orig_p2 = db.one("select * from audio where story_id = ? and kind = ?", (story["id"], "part2_original"))
+        if orig_p1:
+            p1 = db.one("select id from audio where story_id = ? and kind = ?", (story["id"], "part1"))
+            if p1:
+                db.execute(
+                    "update audio set path = ?, language = ? where id = ?",
+                    (orig_p1["path"], orig_p1["language"], p1["id"]),
+                )
+        if orig_p2:
+            p2 = db.one("select id from audio where story_id = ? and kind = ?", (story["id"], "part2"))
+            if p2:
+                db.execute(
+                    "update audio set path = ?, language = ? where id = ?",
+                    (orig_p2["path"], orig_p2["language"], p2["id"]),
+                )
+        pipeline["cloned"] = False
+        pipeline["clone_status"] = "rejected"
+    db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story["id"]))
+    return {"ok": True, "approved": bool(approved), "cloned": bool(pipeline.get("cloned"))}
+
+
+@router.post("/ask/{token}/cut")
+def choose_story_cut(token: str, background: BackgroundTasks, cut_after: int = Form(...)):
+    """Allow the teller to pick one of the proposed candidate cut sentences."""
+    _, story = _story_for_token(token)
+    db = get_db()
+    artifacts = db.one("select * from processing_artifacts where story_id = ?", (story["id"],)) or {}
+    cut_info = loads(artifacts.get("cut_json"), {}) or {}
+    candidates = cut_info.get("candidates") or []
+    match = next((c for c in candidates if int(c["cut_after"]) == int(cut_after)), None)
+    if not match:
+        raise AppError("invalid_cut", "That cut option is not available for this story.", 400)
+    cut_info["cut_ms"] = int(match["cut_ms"])
+    db.execute("update processing_artifacts set cut_json = ? where story_id = ?", (dumps(cut_info), story["id"]))
+    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    pipeline.pop("translated_p1", None)
+    pipeline.pop("translated_p2", None)
+    pipeline.pop("cloned_p1_ready", None)
+    pipeline.pop("cloned_p2_ready", None)
+    db.execute("update stories set status = ?, pipeline_json = ? where id = ?", ("RECORDED", dumps(pipeline), story["id"]))
+    background.add_task(process_story, story["id"])
+    return {"ok": True, "status": "PROCESSING", "cut_after": int(cut_after)}
 
 
 @router.post("/ask/{token}/consent")

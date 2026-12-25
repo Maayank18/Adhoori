@@ -1,10 +1,10 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile
 
 from app.auth import require_family
 from app.config import get_settings
-from app.db import get_db, loads, new_id, utcnow
+from app.db import dumps, get_db, loads, new_id, utcnow
 from app.errors import AppError
 from app.models.schemas import StoryCreate
 from app.security import hash_token, new_token
@@ -68,6 +68,23 @@ def get_story(story_id: str, family: dict = Depends(require_family)):
     from app.security import public_media_url
 
     complete = story["status"] == "COMPLETE"
+    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    all_subs = pipeline.get("subtitles") or {}
+    all_peaks = pipeline.get("peaks") or {}
+    subtitles: dict = {}
+    peaks: dict = {}
+    for key in ("part1", "part1_original"):
+        if key in all_subs:
+            subtitles[key] = all_subs[key]
+        if key in all_peaks:
+            peaks[key] = all_peaks[key]
+    if complete:
+        for key in ("part2", "part2_original"):
+            if key in all_subs:
+                subtitles[key] = all_subs[key]
+            if key in all_peaks:
+                peaks[key] = all_peaks[key]
+
     payload = {
         "id": story["id"],
         "status": story["status"],
@@ -84,13 +101,89 @@ def get_story(story_id: str, family: dict = Depends(require_family)):
         "audio": permitted_audio(story),
         "transcript_part1": story["translated_part1"] or story["transcript_part1"],
         "transcript_original_part1": story["transcript_part1"],
-        "cloned": bool(loads(story.get("pipeline_json"), {}).get("cloned")),
+        "cloned": bool(pipeline.get("cloned")),
+        "clone_status": pipeline.get("clone_status") or ("cloned" if pipeline.get("cloned") else "original"),
+        "step": pipeline.get("step") or ("done" if story["status"] in {"ADHOORI", "CALLING", "COMPLETE"} else "listening"),
+        "subtitles": subtitles,
+        "peaks": peaks,
     }
     if complete:
         payload["transcript_part2"] = story["translated_part2"] or story["transcript_part2"]
         payload["transcript_original"] = story["transcript_original"]
         payload["transcript_original_part2"] = story["transcript_part2"]
     return payload
+
+
+@router.post("/stories/{story_id}/question-voice")
+async def upload_asker_question_voice(
+    story_id: str,
+    consent_granted: bool = Form(...),
+    consent_file: UploadFile = File(...),
+    voice_file: UploadFile = File(...),
+    family: dict = Depends(require_family),
+):
+    """Clone the asker's question in their own voice into the teller's language (requires recorded consent)."""
+    import secrets
+    from app.services import audio as audio_svc
+    from app.services import sarvam
+    from app.storage import check_audio, get_storage
+
+    if not consent_granted:
+        return {"ok": True, "cloned": False}
+    db = get_db()
+    story = db.one("select * from stories where id = ? and family_id = ?", (story_id, family["id"]))
+    if not story:
+        raise AppError("not_found", "Story not found.", 404)
+    asker = db.one("select * from members where id = ?", (story["asker_id"],))
+    teller = db.one("select * from members where id = ?", (story["teller_id"],))
+    consent_bytes = await consent_file.read()
+    voice_bytes = await voice_file.read()
+    check_audio(len(consent_bytes))
+    check_audio(len(voice_bytes))
+
+    storage = get_storage()
+    consent_path = f"{family['id']}/{story_id}/asker_consent-{secrets.token_hex(8)}.webm"
+    storage.save(consent_path, consent_bytes)
+    db.execute(
+        "insert into consents (id, member_id, story_id, granted, audio_path, created_at) values (?, ?, ?, ?, ?, ?)",
+        (new_id(), story["asker_id"], story_id, 1, consent_path, utcnow()),
+    )
+
+    settings = get_settings()
+    work = settings.data_dir / "work" / story_id
+    work.mkdir(parents=True, exist_ok=True)
+    raw = work / "asker_voice.webm"
+    raw.write_bytes(voice_bytes)
+    wav = work / "asker_voice.wav"
+    audio_svc.convert_to_wav(raw, wav)
+
+    asker_lang = (asker or {}).get("language") or "hi-IN"
+    teller_lang = (teller or {}).get("language") or "ta-IN"
+    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    spoken = pipeline.get("question_translated") or sarvam.translate_text(story["question"], asker_lang, teller_lang)
+    pipeline["question_translated"] = spoken
+
+    voice_id = (asker or {}).get("voice_id")
+    if not voice_id:
+        clip = work / "asker_clone_ref.wav"
+        audio_svc.select_best_clone_clip(wav, clip)
+        voice_id = sarvam.create_voice(clip, f"{(asker or {}).get('name', 'asker')}-voice", asker_lang)
+        db.execute("update members set voice_id = ? where id = ?", (voice_id, story["asker_id"]))
+    q_wav = work / "question_cloned.wav"
+    sarvam.clone_speech(voice_id, spoken, teller_lang, q_wav)
+    q_path = f"{family['id']}/{story_id}/question-{secrets.token_hex(8)}.wav"
+    storage.save(q_path, q_wav.read_bytes())
+    existing = db.one("select id from audio where story_id = ? and kind = ?", (story_id, "question"))
+    if existing:
+        db.execute("update audio set path = ?, language = ? where id = ?", (q_path, teller_lang, existing["id"]))
+    else:
+        db.execute(
+            "insert into audio (id, story_id, kind, language, path, created_at) values (?, ?, ?, ?, ?, ?)",
+            (new_id(), story_id, "question", teller_lang, q_path, utcnow()),
+        )
+    pipeline["question_cloned"] = True
+    db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+    return {"ok": True, "cloned": True}
 
 
 @router.post("/stories/{story_id}/retry")

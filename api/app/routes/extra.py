@@ -50,14 +50,19 @@ def media(path: str, exp: int, sig: str):
 def courtyard(family: dict = Depends(require_family)):
     db = get_db()
     members = db.query("select id, name, relation, language from members where family_id = ?", (family["id"],))
+    member_names = {m["id"]: m["name"] for m in members}
     stories = db.query(
         "select id, teller_id, title, status, question from stories where family_id = ? and status = ?",
         (family["id"], "COMPLETE"),
     )
     waiting = db.query(
-        "select id, teller_id, status from stories where family_id = ? and status in ('ADHOORI', 'CALLING', 'PROCESSING')",
+        "select id, teller_id, title, status, question from stories where family_id = ? and status in ('ADHOORI', 'CALLING', 'PROCESSING')",
         (family["id"],),
     )
+    for item in stories:
+        item["teller_name"] = member_names.get(item["teller_id"], "")
+    for item in waiting:
+        item["teller_name"] = member_names.get(item["teller_id"], "")
     return {"members": members, "completed": stories, "waiting": waiting, "family_name": family["name"]}
 
 

@@ -39,8 +39,14 @@ class VoiceCommandResult(BaseModel):
     topic: str | None = None
 
 
+class CutCandidate(BaseModel):
+    cut_after: int
+    reason: str = ""
+
+
 class CutDecision(BaseModel):
     cut_after: int
     title: str
     follow_up: str
     suspense: bool
+    candidates: list[CutCandidate] = Field(default_factory=list)

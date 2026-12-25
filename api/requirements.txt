@@ -4,7 +4,7 @@ python-multipart>=0.0.12
 pydantic>=2.9.0
 pydantic-settings>=2.6.0
 python-dotenv>=1.0.1
-sarvamai>=0.1.52
+sarvamai==0.1.52
 supabase>=2.10.0
 livekit-api>=1.0.0
 pydub>=0.25.1

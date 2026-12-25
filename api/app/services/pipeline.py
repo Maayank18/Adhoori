@@ -75,14 +75,21 @@ def _run(story: dict) -> None:
     asker = db.one("select * from members where id = ?", (story["asker_id"],))
     teller_lang = (teller or {}).get("language") or "ta-IN"
     asker_lang = (asker or {}).get("language") or "hi-IN"
+    family_members = db.query("select name from members where family_id = ?", (story["family_id"],))
+    family_names = [m["name"] for m in family_members if m.get("name")]
 
+    def _set_step(step: str) -> None:
+        pipeline["step"] = step
+        db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+
+    _set_step("listening")
     transcript = loads(artifacts.get("transcript_json"))
     if not transcript:
         words: list[dict] = []
         texts: list[str] = []
         language = teller_lang
         for offset_ms, chunk in audio_svc.split_on_silence(wav_path):
-            result = sarvam.transcribe_wav(chunk, language=teller_lang)
+            result = sarvam.transcribe_wav(chunk, language=teller_lang, mode="codemix", keyterms=family_names)
             language = result.get("language_code") or language
             texts.append(result.get("transcript") or "")
             offset = offset_ms / 1000
@@ -108,6 +115,7 @@ def _run(story: dict) -> None:
         sentences = words_to_sentences(transcript["words"])
         _save_artifact(story_id, sentences_json=dumps(sentences))
 
+    _set_step("cutting")
     duration = audio_svc.duration_ms(wav_path)
     cut_info = loads(artifacts.get("cut_json"))
     if not cut_info:
@@ -121,13 +129,24 @@ def _run(story: dict) -> None:
             suspense = True
         if not suspense:
             cut_ms = duration
+        valid_candidates = []
+        for cand in decision.candidates or []:
+            c_ms = validate_cut(
+                decision.model_copy(update={"cut_after": cand.cut_after, "suspense": True}),
+                sentences,
+                duration,
+            )
+            if c_ms is not None:
+                valid_candidates.append({"cut_after": cand.cut_after, "reason": cand.reason, "cut_ms": c_ms})
         cut_info = {
             "cut_ms": cut_ms,
             "title": decision.title,
             "follow_up": decision.follow_up,
             "suspense": suspense,
+            "candidates": valid_candidates,
         }
         _save_artifact(story_id, cut_json=dumps(cut_info))
+    pipeline["cut_candidates"] = cut_info.get("candidates") or []
 
     part1_path = work / "part1.wav"
     part2_path = work / "part2.wav"
@@ -137,52 +156,81 @@ def _run(story: dict) -> None:
         part1_path.write_bytes(wav_path.read_bytes())
         audio_svc.write_tone_wav(part2_path, seconds=0.4, freq=1)
 
+    _set_step("translating")
     part1_text, part2_text = _split_text(sentences, int(cut_info["cut_ms"]), transcript["transcript"])
     translated_full = transcript["transcript"]
     translated_p1 = part1_text
     translated_p2 = part2_text
     if teller_lang != asker_lang:
         if not pipeline.get("translated_full"):
-            translated_full = sarvam.translate_text(transcript["transcript"], teller_lang, asker_lang)
+            translated_full = sarvam.translate_text(
+                transcript["transcript"], teller_lang, asker_lang, names=family_names
+            )
+            missing = sarvam.check_preserved_names(transcript["transcript"], translated_full, family_names)
+            if missing:
+                log.warning("family names altered in translation: %s", missing)
             pipeline["translated_full"] = translated_full
             db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
         else:
             translated_full = pipeline["translated_full"]
 
         if not pipeline.get("translated_p1"):
-            translated_p1 = sarvam.translate_text(part1_text, teller_lang, asker_lang)
+            translated_p1 = sarvam.translate_text(part1_text, teller_lang, asker_lang, names=family_names)
             pipeline["translated_p1"] = translated_p1
             db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
         else:
             translated_p1 = pipeline["translated_p1"]
 
         if not pipeline.get("translated_p2"):
-            translated_p2 = sarvam.translate_text(part2_text, teller_lang, asker_lang)
+            translated_p2 = sarvam.translate_text(part2_text, teller_lang, asker_lang, names=family_names)
             pipeline["translated_p2"] = translated_p2
             db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
         else:
             translated_p2 = pipeline["translated_p2"]
 
+    _set_step("voice")
     family_id = story["family_id"]
     _store_audio(story_id, family_id, "part1_original", teller_lang, part1_path)
     _store_audio(story_id, family_id, "part2_original", teller_lang, part2_path)
+
+    # Cached Bulbul v4 Flash narrator intro line per story.
+    existing_intro = db.one("select id from audio where story_id = ? and kind = ?", (story_id, "intro"))
+    if not existing_intro:
+        try:
+            intro_text = sarvam.make_intro_line(
+                (teller or {}).get("name") or "family",
+                (asker or {}).get("name") or "you",
+                asker_lang,
+            )
+            intro_wav = work / "intro.wav"
+            sarvam.speak_narration(intro_text, asker_lang, intro_wav)
+            _store_audio(story_id, family_id, "intro", asker_lang, intro_wav)
+            pipeline["intro_text"] = intro_text
+        except Exception:
+            log.exception("intro narration failed; continuing without intro")
 
     consent = db.one(
         "select * from consents where story_id = ? order by created_at desc",
         (story_id,),
     )
     granted = bool(consent and consent["granted"] and not consent.get("revoked_at"))
-    cloned = bool(pipeline.get("cloned"))
+    clone_rejected = pipeline.get("clone_approved") is False
+    cloned = bool(pipeline.get("cloned")) and not clone_rejected
+    clone_status = "same_language" if teller_lang == asker_lang else "no_consent"
+    if clone_rejected:
+        clone_status = "rejected"
+
     existing_p1 = db.one("select id from audio where story_id = ? and kind = ?", (story_id, "part1"))
     existing_p2 = db.one("select id from audio where story_id = ? and kind = ?", (story_id, "part2"))
     play_part1 = part1_path
     play_part2 = part2_path
-    if granted and teller_lang != asker_lang:
+    if granted and not clone_rejected and teller_lang != asker_lang:
         try:
             voice_id = (teller or {}).get("voice_id")
             if not voice_id:
                 clip = work / "clone_ref.wav"
-                audio_svc.extract_clip(wav_path, clip, 0, 12000)
+                _, clip_start_ms, clip_len_ms = audio_svc.select_best_clone_clip(wav_path, clip)
+                pipeline["clone_clip_ms"] = {"start": clip_start_ms, "length": clip_len_ms}
                 voice_id = sarvam.create_voice(clip, f"{teller['name']}-voice", teller_lang)
                 db.execute("update members set voice_id = ? where id = ?", (voice_id, teller["id"]))
             cloned_p1 = work / "part1_cloned.wav"
@@ -198,18 +246,61 @@ def _run(story: dict) -> None:
                 pipeline["cloned_p2_ready"] = True
                 db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
             cloned = True
+            clone_status = "cloned"
         except Exception:
             log.exception("clone failed; falling back to original audio")
             cloned = False
+            clone_status = "failed"
             play_part1 = part1_path
             play_part2 = part2_path
             _store_audio(story_id, family_id, "part1", teller_lang, play_part1)
             if cut_info["suspense"]:
                 _store_audio(story_id, family_id, "part2", teller_lang, play_part2)
     else:
+        cloned = False
         _store_audio(story_id, family_id, "part1", teller_lang, play_part1)
         if cut_info["suspense"]:
             _store_audio(story_id, family_id, "part2", teller_lang, play_part2)
+
+    pipeline["clone_status"] = clone_status
+    pipeline["cloned"] = cloned
+    pipeline["consent"] = granted
+    pipeline["step"] = "done"
+
+    # Compute loudness peaks for real waveform rendering in ReelPlayer.
+    p1_audio_file = work / "part1_cloned.wav" if (cloned and (work / "part1_cloned.wav").exists()) else part1_path
+    p2_audio_file = work / "part2_cloned.wav" if (cloned and cut_info["suspense"] and (work / "part2_cloned.wav").exists()) else part2_path
+    pipeline["peaks"] = {
+        "part1": audio_svc.compute_peaks(p1_audio_file, bars=64),
+        "part1_original": audio_svc.compute_peaks(part1_path, bars=64),
+        "part2": audio_svc.compute_peaks(p2_audio_file, bars=64) if cut_info["suspense"] else [],
+        "part2_original": audio_svc.compute_peaks(part2_path, bars=64) if cut_info["suspense"] else [],
+    }
+
+    # Build synced subtitle cues for both parts and languages.
+    cut_sec = int(cut_info["cut_ms"]) / 1000.0
+    p1_orig_cues = [
+        {"text": s["text"], "start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2)}
+        for s in sentences
+        if float(s["end"]) * 1000 <= int(cut_info["cut_ms"]) + 50
+    ]
+    p2_orig_cues = [
+        {
+            "text": s["text"],
+            "start": round(max(0.0, float(s["start"]) - cut_sec), 2),
+            "end": round(max(0.1, float(s["end"]) - cut_sec), 2),
+        }
+        for s in sentences
+        if float(s["end"]) * 1000 > int(cut_info["cut_ms"]) + 50
+    ]
+    p1_dur = audio_svc.duration_ms(p1_audio_file) / 1000.0
+    p2_dur = audio_svc.duration_ms(p2_audio_file) / 1000.0 if cut_info["suspense"] else 0.0
+    pipeline["subtitles"] = {
+        "part1": _proportion_cues(translated_p1, p1_dur) if translated_p1 != part1_text else p1_orig_cues,
+        "part1_original": p1_orig_cues,
+        "part2": _proportion_cues(translated_p2, p2_dur) if cut_info["suspense"] and translated_p2 != part2_text else p2_orig_cues,
+        "part2_original": p2_orig_cues,
+    }
 
     db.execute(
         """
@@ -234,10 +325,28 @@ def _run(story: dict) -> None:
             translated_p1,
             translated_p2,
             dumps(sentences),
-            dumps({**pipeline, "cloned": cloned, "consent": granted}),
+            dumps(pipeline),
             story_id,
         ),
     )
+
+
+def _proportion_cues(text: str, duration_s: float) -> list[dict]:
+    import re
+
+    parts = [s.strip() for s in re.split(r"(?<=[।.!?؟])\s+", (text or "").strip()) if s.strip()]
+    if not parts:
+        return []
+    total_chars = sum(max(1, len(p)) for p in parts)
+    dur = max(duration_s, len(parts) * 1.2)
+    cues: list[dict] = []
+    cursor = 0.0
+    for idx, part in enumerate(parts):
+        share = (max(1, len(part)) / total_chars) * dur
+        end = dur if idx == len(parts) - 1 else cursor + share
+        cues.append({"text": part, "start": round(cursor, 2), "end": round(end, 2)})
+        cursor = end
+    return cues
 
 
 def permitted_audio(story: dict) -> dict:
@@ -245,7 +354,7 @@ def permitted_audio(story: dict) -> dict:
     rows = db.query("select * from audio where story_id = ?", (story["id"],))
     by_kind = {row["kind"]: row for row in rows}
     complete = story["status"] == "COMPLETE"
-    allowed = ["question", "part1", "part1_original"]
+    allowed = ["intro", "question", "part1", "part1_original"]
     if complete:
         allowed += ["part2", "part2_original", "original"]
     from app.security import public_media_url

@@ -122,6 +122,76 @@ def extract_clip(src: Path, dest: Path, start_ms: int, length_ms: int = 12000) -
     return dest
 
 
+def select_best_clone_clip(
+    src: Path,
+    dest: Path,
+    target_ms: int = 12000,
+    min_ms: int = 10000,
+    max_ms: int = 15000,
+) -> tuple[Path, int, int]:
+    """Select the 10-15s window with the most speech energy and least background noise."""
+    audio = load_segment(src)
+    total_ms = len(audio)
+    if total_ms <= max_ms:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        audio.export(dest, format="wav")
+        return dest, 0, total_ms
+
+    window_ms = max(min_ms, min(target_ms, max_ms))
+    frame_ms = 1000
+    rms_values: list[float] = []
+    for pos in range(0, total_ms, frame_ms):
+        chunk = audio[pos : pos + frame_ms]
+        rms_values.append(float(chunk.rms or 0))
+    if not rms_values:
+        return extract_clip(src, dest, 0, window_ms), 0, min(total_ms, window_ms)
+
+    # Estimate noise floor from the quietest 20% of 1-second frames.
+    sorted_rms = sorted(rms_values)
+    noise_idx = max(0, int(len(sorted_rms) * 0.2) - 1)
+    noise_floor = sorted_rms[noise_idx]
+    speech_thresh = max(noise_floor * 1.8, 120.0)
+    win_frames = max(1, window_ms // frame_ms)
+
+    best_score = -1.0
+    best_frame = 0
+    for start_f in range(0, max(1, len(rms_values) - win_frames + 1)):
+        sl = rms_values[start_f : start_f + win_frames]
+        active = sum(1 for v in sl if v >= speech_thresh)
+        active_ratio = active / len(sl)
+        avg_energy = sum(sl) / len(sl)
+        quiet_avg = sum(v for v in sl if v < speech_thresh) / max(1, len(sl) - active)
+        snr_bonus = (avg_energy + 1.0) / (quiet_avg + 20.0)
+        # Penalize clipping / silence-heavy windows.
+        score = active_ratio * 2.0 + min(snr_bonus, 4.0) * 0.5
+        if score > best_score:
+            best_score = score
+            best_frame = start_f
+
+    best_start_ms = best_frame * frame_ms
+    extract_clip(src, dest, best_start_ms, window_ms)
+    return dest, best_start_ms, min(total_ms - best_start_ms, window_ms)
+
+
+def compute_peaks(path: Path, bars: int = 64) -> list[float]:
+    """Compute normalized loudness peaks (0..1) for waveform rendering."""
+    try:
+        audio = load_segment(path)
+    except Exception:
+        return [0.2] * bars
+    total = len(audio)
+    if total <= 0 or bars <= 0:
+        return [0.2] * max(bars, 0)
+    step = max(1, total / bars)
+    raw: list[float] = []
+    for i in range(bars):
+        start = int(i * step)
+        end = int(min(total, (i + 1) * step))
+        raw.append(float(audio[start:end].rms or 0))
+    peak = max(raw) or 1.0
+    return [round(max(0.08, min(1.0, val / peak)), 3) for val in raw]
+
+
 def wav_bytes(path: Path) -> bytes:
     return path.read_bytes()
 

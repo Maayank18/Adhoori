@@ -25,7 +25,12 @@ def _client():
     return SarvamAI(api_subscription_key=settings.sarvam_api_key)
 
 
-def transcribe_wav(path: Path, language: str | None = None) -> dict[str, Any]:
+def transcribe_wav(
+    path: Path,
+    language: str | None = None,
+    mode: str = "codemix",
+    keyterms: list[str] | None = None,
+) -> dict[str, Any]:
     settings = get_settings()
     if settings.mock_ai:
         text = SAMPLE_STORY["original_ta"]
@@ -47,11 +52,21 @@ def transcribe_wav(path: Path, language: str | None = None) -> dict[str, Any]:
     client = _client()
     kwargs: dict[str, Any] = {
         "model": "saaras:v4",
-        "mode": "transcribe",
+        "mode": mode if mode in {"transcribe", "codemix", "translate", "verbatim", "translit"} else "codemix",
         "timestamp_granularity": "word",
     }
     if language:
         kwargs["language_code"] = language
+    if keyterms:
+        cleaned = []
+        seen = set()
+        for term in keyterms:
+            t = (term or "").strip()
+            if t and t.lower() not in seen:
+                cleaned.append(t)
+                seen.add(t.lower())
+        if cleaned:
+            kwargs["keyterms"] = cleaned[:20]
     with path.open("rb") as handle:
         response = client.speech_to_text.transcribe(file=handle, **kwargs)
     words = []
@@ -70,7 +85,21 @@ def transcribe_wav(path: Path, language: str | None = None) -> dict[str, Any]:
     }
 
 
-def translate_text(text: str, source: str, target: str) -> str:
+def check_preserved_names(source_text: str, translated_text: str, names: list[str] | None) -> list[str]:
+    """Return family names that appeared in source_text but are missing from translated_text."""
+    if not names or not source_text or not translated_text:
+        return []
+    missing: list[str] = []
+    src_low = source_text.lower()
+    tgt_low = translated_text.lower()
+    for name in names:
+        clean = (name or "").strip()
+        if len(clean) >= 2 and clean.lower() in src_low and clean.lower() not in tgt_low:
+            missing.append(clean)
+    return missing
+
+
+def translate_text(text: str, source: str, target: str, names: list[str] | None = None) -> str:
     settings = get_settings()
     if not text.strip():
         return ""
@@ -90,8 +119,20 @@ def translate_text(text: str, source: str, target: str) -> str:
         if target.startswith("ta"):
             return SAMPLE_STORY["question_ta"]
         return text
+
+    # Protect family names present verbatim in the source text with tokens.
+    protected = text
+    placeholders: dict[str, str] = {}
+    if names:
+        unique_names = sorted({n.strip() for n in names if n and len(n.strip()) >= 2}, key=len, reverse=True)
+        for idx, name in enumerate(unique_names):
+            token = f"__ADHOORI_NAME_{idx}__"
+            if re.search(re.escape(name), protected, re.IGNORECASE):
+                protected = re.sub(re.escape(name), token, protected, flags=re.IGNORECASE)
+                placeholders[token] = name
+
     client = _client()
-    chunks = _chunk_text(text, TRANSLATE_LIMIT)
+    chunks = _chunk_text(protected, TRANSLATE_LIMIT)
     out: list[str] = []
     for chunk in chunks:
         response = client.text.translate(
@@ -101,18 +142,38 @@ def translate_text(text: str, source: str, target: str) -> str:
             model="sarvam-translate:v1",
         )
         out.append(response.translated_text)
-    return " ".join(out).strip()
+    translated = " ".join(out).strip()
+    for token, name in placeholders.items():
+        translated = translated.replace(token, name)
+    return translated
+
+
+def make_intro_line(teller_name: str, asker_name: str, language: str) -> str:
+    if language.startswith("hi"):
+        return f"{teller_name} की कहानी, {asker_name} के सवाल पर।"
+    if language.startswith("ta"):
+        return f"{asker_name} கேட்ட கேள்விக்கு {teller_name} சொல்லும் கதை."
+    return f"A story by {teller_name}, asked by {asker_name}."
 
 
 def choose_cut(sentences: list[dict[str, Any]]) -> CutDecision:
     settings = get_settings()
     if settings.mock_ai:
-        cut_after = min(SAMPLE_STORY["cut_after"], max(1, len(sentences) - 1))
+        max_idx = max(1, len(sentences) - 1)
+        cut_after = min(SAMPLE_STORY["cut_after"], max_idx)
+        candidates = [
+            {"cut_after": cut_after, "reason": "Strongest suspense right before the reveal."},
+        ]
+        if cut_after > 1:
+            candidates.append({"cut_after": cut_after - 1, "reason": "Earlier pause while the mood builds."})
+        if cut_after + 1 <= max_idx:
+            candidates.append({"cut_after": cut_after + 1, "reason": "Slightly closer to the turning point."})
         return CutDecision(
             cut_after=cut_after,
             title=SAMPLE_STORY["title"],
             follow_up=SAMPLE_STORY["follow_up"],
             suspense=True,
+            candidates=candidates[:3],
         )
     client = _client()
     prompt = CUT_PROMPT + "\n\n" + numbered_sentences_prompt(sentences)
