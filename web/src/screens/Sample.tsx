@@ -1,8 +1,12 @@
 import { motion, useReducedMotion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
-import { Waveform } from '../components/Waveform'
+import { Curtains } from '../components/cinema/Curtains'
+import { FilmFrame } from '../components/cinema/FilmFrame'
+import { ReelPlayer } from '../components/cinema/ReelPlayer'
+import { Subtitle, type SubtitleCue } from '../components/cinema/Subtitle'
+import { TicketButton } from '../components/cinema/TicketButton'
 
 type Sample = {
   title: string
@@ -21,9 +25,8 @@ type Sample = {
 
 export function SampleScreen() {
   const reduce = useReducedMotion()
-  const audioRef = useRef<HTMLAudioElement>(null)
   const [sample, setSample] = useState<Sample | null>(null)
-  const [progress, setProgress] = useState(0)
+  const [cue, setCue] = useState<SubtitleCue | null>(null)
   const [cliff, setCliff] = useState(false)
   const [simCalling, setSimCalling] = useState(false)
   const [simSeconds, setSimSeconds] = useState(0)
@@ -47,154 +50,159 @@ export function SampleScreen() {
         }
         return next
       })
-    }, 600)
+    }, 550)
     return () => window.clearInterval(timer)
   }, [simCalling])
 
   if (!sample) {
     return (
-      <main className="screen">
-        <p>Preparing the sample story…</p>
-      </main>
+      <FilmFrame>
+        <main className="screen flex flex-col justify-center text-center">
+          <p className="muted">Preparing the sample film…</p>
+        </main>
+      </FilmFrame>
     )
   }
 
-  const audioSrc = showOriginal && sample.original_url
-    ? sample.original_url
-    : unlocked && sample.part2_url
-      ? sample.part2_url
-      : sample.part1_url
+  const audioSrc =
+    showOriginal && sample.original_url
+      ? sample.original_url
+      : unlocked && sample.part2_url
+        ? sample.part2_url
+        : sample.part1_url
+
+  const cueText = unlocked ? sample.transcript_part2 : sample.transcript_part1
+  const cues: SubtitleCue[] = cueText
+    ? [{ text: cueText, start: 0, end: 60 }]
+    : []
 
   const replay = () => {
     setCliff(false)
     setUnlocked(false)
     setShowOriginal(false)
     setSimSeconds(0)
-    setProgress(0)
-    if (audioRef.current) {
-      audioRef.current.currentTime = 0
-      void audioRef.current.play().catch(() => undefined)
-    }
   }
 
   return (
-    <main className="screen">
-      <Link to="/" className="muted">
-        Back
-      </Link>
-      <img
-        src={sample.photo_url}
-        alt=""
-        className={`mt-4 max-h-72 w-full rounded-[28px] object-cover ${unlocked ? '' : 'sepia'}`}
-      />
-      <h1 className="mt-4 text-4xl">{sample.title}</h1>
-      <p className="muted mt-2">{sample.question}</p>
+    <FilmFrame letterbox>
+      <main className="screen pb-14">
+        <div className="mb-3 flex items-center justify-between">
+          <Link to="/" className="muted text-sm">
+            ← Back
+          </Link>
+          <span className="text-xs uppercase tracking-[0.22em] text-[#F2A33A]">Sample film</span>
+        </div>
 
-      {sample.using_real_audio === false && (
-        <p className="mt-3 rounded-2xl border border-[#F2A33A]/40 bg-[#F2A33A]/10 px-3 py-2 text-sm text-[#F6EFE2]">
-          Placeholder audio is active until consented sample recordings are committed to{' '}
-          <code>api/app/fixtures/sample_audio/</code>.
-        </p>
-      )}
+        <div className="relative overflow-hidden rounded-[22px]">
+          <img
+            src={sample.photo_url}
+            alt={sample.title}
+            className={`h-64 w-full object-cover ${unlocked ? '' : 'sepia'}`}
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-3">
+            <Subtitle cue={cue} />
+          </div>
+        </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <span className="translated-label">
-          {showOriginal ? 'Original voice' : unlocked ? 'Part 2 unlocked (simulated)' : 'Translated sample'}
-        </span>
-        {sample.original_url && (
-          <button
-            type="button"
-            className="btn ghost !min-h-8 !px-3 !py-1 !text-xs !text-[#F6EFE2] border border-white/20"
-            onClick={() => setShowOriginal((prev) => !prev)}
-          >
-            {showOriginal ? 'Hear translated' : 'Hear original'}
-          </button>
-        )}
-      </div>
+        <h1 className="display mt-4 text-3xl">{sample.title}</h1>
+        <p className="muted mt-1 text-sm">{sample.question}</p>
 
-      <div className="mt-4">
-        <Waveform progress={progress} />
-      </div>
-      <audio
-        ref={audioRef}
-        className="mt-3 w-full"
-        controls
-        src={audioSrc}
-        onTimeUpdate={(event) => {
-          const el = event.currentTarget
-          setProgress(el.duration ? el.currentTime / el.duration : 0)
-        }}
-        onEnded={() => {
-          if (!unlocked) setCliff(true)
-        }}
-      />
-      <p className="mt-4 text-lg leading-relaxed">
-        {unlocked ? `${sample.transcript_part1} ${sample.transcript_part2}` : sample.transcript_part1}
-      </p>
-
-      {!unlocked && !cliff && (
-        <button
-          type="button"
-          className="btn mt-5 w-full"
-          onClick={() => {
-            setSimSeconds(0)
-            setSimCalling(true)
-          }}
-        >
-          Call {sample.teller_name} (simulated unlock)
-        </button>
-      )}
-
-      {simCalling && (
-        <div className="card mt-5">
-          <p className="text-sm uppercase tracking-widest text-[#8E2F2A]">Simulated call demo</p>
-          <p className="mt-2 font-semibold">
-            Demonstrating the 60-second unlock without placing a real call: {simSeconds}s / 60s
+        {sample.using_real_audio === false && (
+          <p className="mt-3 rounded-xl border border-[#F2A33A]/40 bg-[#F2A33A]/10 px-3 py-2 text-xs text-[#F6EFE2]">
+            Placeholder tones active until consented recordings are committed to{' '}
+            <code>api/app/fixtures/sample_audio/</code>.
           </p>
-        </div>
-      )}
+        )}
 
-      {unlocked && (
-        <div className="card mt-5">
-          <p className="text-sm uppercase tracking-widest text-[#5E8C6A]">Simulated unlock complete</p>
-          <p className="mt-2">Part 2 is now playing above. No real call was placed in this sample preview.</p>
-          <button type="button" className="btn ghost mt-3 w-full" onClick={replay}>
-            Replay sample
-          </button>
-        </div>
-      )}
-
-      {cliff && !unlocked && (
-        <motion.div
-          className="fixed inset-0 z-20 flex items-end justify-center bg-[#0E0F22]/85 p-6"
-          initial={reduce ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: reduce ? 0 : 0.4 }}
-        >
-          <div className="card mb-6 w-full max-w-md text-center">
-            <p className="text-sm uppercase tracking-widest text-[#8E2F2A]">Interval · Sample</p>
-            <h2 className="mt-2 text-2xl">Call {sample.teller_name} to hear the ending</h2>
-            <p className="mt-2 text-sm opacity-80">{sample.follow_up}</p>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="translated-label">
+            {showOriginal ? 'Original voice' : unlocked ? 'Second half unlocked (simulated)' : 'Sample trailer'}
+          </span>
+          {sample.original_url && (
             <button
               type="button"
-              className="btn mt-4 w-full"
-              onClick={() => {
-                setCliff(false)
-                setSimSeconds(0)
-                setSimCalling(true)
-              }}
+              className="btn secondary !min-h-8 !px-3 !py-1 !text-xs"
+              onClick={() => setShowOriginal((prev) => !prev)}
             >
-              Simulate call &amp; unlock Part 2
+              {showOriginal ? 'Translated' : 'Original'}
             </button>
-            <button type="button" className="btn ghost mt-2 w-full" onClick={replay}>
-              Replay part 1
-            </button>
-            <button type="button" className="btn ghost mt-1 w-full" onClick={() => setCliff(false)}>
-              Save for tonight
+          )}
+        </div>
+
+        <div className="mt-4">
+          <ReelPlayer
+            src={audioSrc}
+            cues={cues}
+            onCue={(c) => setCue(c)}
+            onEnded={() => {
+              if (!unlocked) setCliff(true)
+            }}
+          />
+        </div>
+
+        <p className="mt-4 text-base leading-relaxed text-[#F6EFE2]/90">
+          {unlocked ? `${sample.transcript_part1} ${sample.transcript_part2}` : sample.transcript_part1}
+        </p>
+
+        {!unlocked && !cliff && (
+          <TicketButton
+            label={`Call ${sample.teller_name} (simulated unlock)`}
+            className="mt-5"
+            onClick={() => {
+              setSimSeconds(0)
+              setSimCalling(true)
+            }}
+          />
+        )}
+
+        {simCalling && (
+          <div className="dark-card mt-4 text-center">
+            <p className="text-xs uppercase tracking-widest text-[#F2A33A]">Simulated call demo</p>
+            <p className="mt-2 font-semibold">Unlocking Part 2 without placing a real call: {simSeconds}s / 60s</p>
+          </div>
+        )}
+
+        {unlocked && (
+          <div className="dark-card mt-5 text-center">
+            <p className="text-xs uppercase tracking-widest text-[#5E8C6A]">Simulated unlock complete</p>
+            <p className="mt-2 text-sm text-[#F6EFE2]/80">
+              Second half revealed above. No real phone call was placed.
+            </p>
+            <button type="button" className="btn secondary mt-3 w-full" onClick={replay}>
+              Replay sample
             </button>
           </div>
-        </motion.div>
-      )}
-    </main>
+        )}
+
+        <Curtains visible={cliff && !unlocked} open={false} />
+        {cliff && !unlocked && (
+          <motion.div
+            className="fixed inset-0 z-40 mx-auto flex max-w-[480px] flex-col items-center justify-center px-6 text-center"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+          >
+            <p className="text-xs uppercase tracking-[0.3em] text-[#F2A33A]">मध्यांतर · SAMPLE</p>
+            <h2 className="display mt-2 text-3xl text-[#F6EFE2]">कहानी अभी बाकी है</h2>
+            <p className="mt-2 text-sm text-[#F6EFE2]/80">{sample.follow_up}</p>
+            <div className="mt-6 grid w-full gap-2">
+              <TicketButton
+                label="Simulate call & unlock Part 2"
+                onClick={() => {
+                  setCliff(false)
+                  setSimSeconds(0)
+                  setSimCalling(true)
+                }}
+              />
+              <button type="button" className="btn secondary w-full" onClick={replay}>
+                Replay first half
+              </button>
+              <button type="button" className="btn ghost w-full !text-[#F6EFE2]" onClick={() => setCliff(false)}>
+                Save for tonight
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </main>
+    </FilmFrame>
   )
 }
