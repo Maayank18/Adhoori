@@ -9,6 +9,7 @@ from app.db import dumps, get_db, loads, new_id, utcnow
 from app.errors import AppError
 from app.services import audio as audio_svc
 from app.services import sarvam
+from app.services.budget import named_lock
 from app.services.cliffhanger import (
     fallback_cut_ms,
     looks_sensitive,
@@ -21,28 +22,32 @@ log = logging.getLogger("adhoori.pipeline")
 
 
 def process_story(story_id: str) -> None:
-    db = get_db()
-    story = db.one("select * from stories where id = ?", (story_id,))
-    if not story:
-        return
-    pipeline = loads(story.get("pipeline_json"), {}) or {}
-    pipeline["processing_started_at"] = utcnow()
-    db.execute(
-        "update stories set status = ?, error = null, pipeline_json = ? where id = ?",
-        ("PROCESSING", dumps(pipeline), story_id),
-    )
-    try:
-        refreshed = db.one("select * from stories where id = ?", (story_id,))
-        if refreshed:
-            _run(refreshed)
-    except Exception as exc:  # noqa: BLE001
-        log.exception("story processing failed")
+    with named_lock(f"process:{story_id}") as acquired:
+        if not acquired:
+            log.info("skipping duplicate concurrent processing for story %s", story_id)
+            return
+        db = get_db()
+        story = db.one("select * from stories where id = ?", (story_id,))
+        if not story:
+            return
+        pipeline = loads(story.get("pipeline_json"), {}) or {}
+        pipeline["processing_started_at"] = utcnow()
         db.execute(
-            "update stories set status = ?, error = ? where id = ?",
-            ("FAILED", "We could not finish this story. Please try again.", story_id),
+            "update stories set status = ?, error = null, pipeline_json = ? where id = ?",
+            ("PROCESSING", dumps(pipeline), story_id),
         )
-        if isinstance(exc, AppError):
-            db.execute("update stories set error = ? where id = ?", (exc.message, story_id))
+        try:
+            refreshed = db.one("select * from stories where id = ?", (story_id,))
+            if refreshed:
+                _run(refreshed)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("story processing failed")
+            db.execute(
+                "update stories set status = ?, error = ? where id = ?",
+                ("FAILED", "We could not finish this story. Please try again.", story_id),
+            )
+            if isinstance(exc, AppError):
+                db.execute("update stories set error = ? where id = ?", (exc.message, story_id))
 
 
 def _run(story: dict) -> None:
@@ -71,11 +76,21 @@ def _run(story: dict) -> None:
         audio_svc.convert_to_wav(src, wav_path)
         _save_artifact(story_id, wav_path=str(wav_path))
 
+    duration = audio_svc.duration_ms(wav_path)
+    max_ms = settings.max_audio_seconds * 1000
+    if duration > max_ms + 5000:
+        raise AppError(
+            "audio_too_long",
+            f"Please keep recordings under {settings.max_audio_seconds // 60} minutes.",
+            400,
+        )
+
     teller = db.one("select * from members where id = ?", (story["teller_id"],))
     asker = db.one("select * from members where id = ?", (story["asker_id"],))
     teller_lang = (teller or {}).get("language") or "ta-IN"
     asker_lang = (asker or {}).get("language") or "hi-IN"
-    family_members = db.query("select name from members where family_id = ?", (story["family_id"],))
+    family_id = story["family_id"]
+    family_members = db.query("select name from members where family_id = ?", (family_id,))
     family_names = [m["name"] for m in family_members if m.get("name")]
 
     def _set_step(step: str) -> None:
@@ -89,7 +104,9 @@ def _run(story: dict) -> None:
         texts: list[str] = []
         language = teller_lang
         for offset_ms, chunk in audio_svc.split_on_silence(wav_path):
-            result = sarvam.transcribe_wav(chunk, language=teller_lang, mode="codemix", keyterms=family_names)
+            result = sarvam.transcribe_wav(
+                chunk, language=teller_lang, mode="codemix", keyterms=family_names, family_id=family_id
+            )
             language = result.get("language_code") or language
             texts.append(result.get("transcript") or "")
             offset = offset_ms / 1000
@@ -116,10 +133,9 @@ def _run(story: dict) -> None:
         _save_artifact(story_id, sentences_json=dumps(sentences))
 
     _set_step("cutting")
-    duration = audio_svc.duration_ms(wav_path)
     cut_info = loads(artifacts.get("cut_json"))
     if not cut_info:
-        decision = sarvam.choose_cut(sentences)
+        decision = sarvam.choose_cut(sentences, family_id=family_id)
         if looks_sensitive(transcript["transcript"]):
             decision.suspense = False
         cut_ms = validate_cut(decision, sentences, duration)
@@ -162,34 +178,40 @@ def _run(story: dict) -> None:
     translated_p1 = part1_text
     translated_p2 = part2_text
     if teller_lang != asker_lang:
-        if not pipeline.get("translated_full"):
-            translated_full = sarvam.translate_text(
-                transcript["transcript"], teller_lang, asker_lang, names=family_names
-            )
-            missing = sarvam.check_preserved_names(transcript["transcript"], translated_full, family_names)
-            if missing:
-                log.warning("family names altered in translation: %s", missing)
-            pipeline["translated_full"] = translated_full
-            db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
-        else:
-            translated_full = pipeline["translated_full"]
-
+        # Cost optimization: translate part1 and part2 ONCE each, and derive translated_full.
+        # Avoids paying 2x for Sarvam-Translate on the same story.
         if not pipeline.get("translated_p1"):
-            translated_p1 = sarvam.translate_text(part1_text, teller_lang, asker_lang, names=family_names)
+            translated_p1 = sarvam.translate_text(
+                part1_text, teller_lang, asker_lang, names=family_names, family_id=family_id
+            )
+            missing_p1 = sarvam.check_preserved_names(part1_text, translated_p1, family_names)
+            if missing_p1:
+                log.warning("family names altered in part1 translation: %s", missing_p1)
             pipeline["translated_p1"] = translated_p1
             db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
         else:
             translated_p1 = pipeline["translated_p1"]
 
-        if not pipeline.get("translated_p2"):
-            translated_p2 = sarvam.translate_text(part2_text, teller_lang, asker_lang, names=family_names)
-            pipeline["translated_p2"] = translated_p2
-            db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+        if part2_text.strip():
+            if not pipeline.get("translated_p2"):
+                translated_p2 = sarvam.translate_text(
+                    part2_text, teller_lang, asker_lang, names=family_names, family_id=family_id
+                )
+                missing_p2 = sarvam.check_preserved_names(part2_text, translated_p2, family_names)
+                if missing_p2:
+                    log.warning("family names altered in part2 translation: %s", missing_p2)
+                pipeline["translated_p2"] = translated_p2
+                db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+            else:
+                translated_p2 = pipeline["translated_p2"]
         else:
-            translated_p2 = pipeline["translated_p2"]
+            translated_p2 = ""
+
+        translated_full = " ".join(p for p in (translated_p1, translated_p2) if p).strip()
+        pipeline["translated_full"] = translated_full
+        db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
 
     _set_step("voice")
-    family_id = story["family_id"]
     _store_audio(story_id, family_id, "part1_original", teller_lang, part1_path)
     _store_audio(story_id, family_id, "part2_original", teller_lang, part2_path)
 
@@ -203,7 +225,7 @@ def _run(story: dict) -> None:
                 asker_lang,
             )
             intro_wav = work / "intro.wav"
-            sarvam.speak_narration(intro_text, asker_lang, intro_wav)
+            sarvam.speak_narration(intro_text, asker_lang, intro_wav, family_id=family_id)
             _store_audio(story_id, family_id, "intro", asker_lang, intro_wav)
             pipeline["intro_text"] = intro_text
         except Exception:
@@ -231,17 +253,17 @@ def _run(story: dict) -> None:
                 clip = work / "clone_ref.wav"
                 _, clip_start_ms, clip_len_ms = audio_svc.select_best_clone_clip(wav_path, clip)
                 pipeline["clone_clip_ms"] = {"start": clip_start_ms, "length": clip_len_ms}
-                voice_id = sarvam.create_voice(clip, f"{teller['name']}-voice", teller_lang)
+                voice_id = sarvam.create_voice(clip, f"{teller['name']}-voice", teller_lang, family_id=family_id)
                 db.execute("update members set voice_id = ? where id = ?", (voice_id, teller["id"]))
             cloned_p1 = work / "part1_cloned.wav"
             cloned_p2 = work / "part2_cloned.wav"
             if not (pipeline.get("cloned_p1_ready") and existing_p1):
-                sarvam.clone_speech(voice_id, translated_p1, asker_lang, cloned_p1)
+                sarvam.clone_speech(voice_id, translated_p1, asker_lang, cloned_p1, family_id=family_id)
                 _store_audio(story_id, family_id, "part1", asker_lang, cloned_p1)
                 pipeline["cloned_p1_ready"] = True
                 db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
             if cut_info["suspense"] and not (pipeline.get("cloned_p2_ready") and existing_p2):
-                sarvam.clone_speech(voice_id, translated_p2, asker_lang, cloned_p2)
+                sarvam.clone_speech(voice_id, translated_p2, asker_lang, cloned_p2, family_id=family_id)
                 _store_audio(story_id, family_id, "part2", asker_lang, cloned_p2)
                 pipeline["cloned_p2_ready"] = True
                 db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))

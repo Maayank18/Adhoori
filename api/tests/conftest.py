@@ -16,11 +16,14 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     from app.config import get_settings
     from app.db import reset_db
+    from app.main import _EXPENSIVE_HITS, _HITS
     from app.storage import reset_storage
 
     get_settings.cache_clear()
     reset_db()
     reset_storage()
+    _HITS.clear()
+    _EXPENSIVE_HITS.clear()
 
     from app.main import app
 
@@ -30,3 +33,5 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
     reset_db()
     reset_storage()
+    _HITS.clear()
+    _EXPENSIVE_HITS.clear()

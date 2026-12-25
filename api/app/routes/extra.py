@@ -8,6 +8,7 @@ from app.auth import require_family
 from app.db import get_db, utcnow
 from app.errors import AppError
 from app.security import is_consent_media_path, public_media_url, verify_media
+from app.services.budget import today_usage
 from app.services.sarvam import delete_voice, transcribe_wav, understand_command
 from app.storage import check_audio, get_storage
 from app.config import get_settings
@@ -25,6 +26,7 @@ def health():
         "demo_mode": settings.is_demo_mode,
         "storage": "supabase" if settings.use_supabase else "local",
         "database": "sqlite",
+        "usage_today": today_usage(),
     }
 
 
@@ -68,39 +70,65 @@ def courtyard(family: dict = Depends(require_family)):
 
 @router.post("/transcribe")
 async def transcribe_question(file: UploadFile = File(...), family: dict = Depends(require_family)):
+    from app.services.audio import convert_to_wav, duration_ms
+
     data = await file.read()
     check_audio(len(data))
     settings = get_settings()
     dest = settings.data_dir / "work" / f"ask-{family['id']}.webm"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
     wav = dest.with_suffix(".wav")
-    from app.services.audio import convert_to_wav
-
-    convert_to_wav(dest, wav)
-    member = get_db().one(
-        "select language from members where family_id = ? order by created_at asc",
-        (family["id"],),
-    )
-    result = transcribe_wav(wav, language=(member or {}).get("language"))
-    return {"transcript": result.get("transcript") or ""}
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        dest.write_bytes(data)
+        convert_to_wav(dest, wav)
+        if duration_ms(wav) > settings.max_short_audio_seconds * 1000 + 2000:
+            raise AppError(
+                "audio_too_long",
+                f"Please keep spoken questions under {settings.max_short_audio_seconds} seconds.",
+                400,
+            )
+        members = get_db().query(
+            "select name, language from members where family_id = ? order by created_at asc",
+            (family["id"],),
+        )
+        lang = members[0].get("language") if members else None
+        keyterms = [m["name"] for m in members if m.get("name")]
+        result = transcribe_wav(wav, language=lang, mode="codemix", keyterms=keyterms, family_id=family["id"])
+        return {"transcript": result.get("transcript") or ""}
+    finally:
+        dest.unlink(missing_ok=True)
+        wav.unlink(missing_ok=True)
 
 
 @router.post("/voice-command")
 async def voice_command(file: UploadFile = File(...), family: dict = Depends(require_family)):
+    from app.services.audio import convert_to_wav, duration_ms
+
     data = await file.read()
     check_audio(len(data))
     settings = get_settings()
     dest = settings.data_dir / "work" / f"cmd-{family['id']}.webm"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(data)
     wav = dest.with_suffix(".wav")
-    from app.services.audio import convert_to_wav
-
-    convert_to_wav(dest, wav)
-    transcript = transcribe_wav(wav).get("transcript") or ""
-    result = understand_command(transcript)
-    return {"transcript": transcript, **result.model_dump()}
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        dest.write_bytes(data)
+        convert_to_wav(dest, wav)
+        if duration_ms(wav) > settings.max_short_audio_seconds * 1000 + 2000:
+            raise AppError(
+                "audio_too_long",
+                f"Please keep voice commands under {settings.max_short_audio_seconds} seconds.",
+                400,
+            )
+        members = get_db().query("select name from members where family_id = ?", (family["id"],))
+        keyterms = [m["name"] for m in members if m.get("name")]
+        transcript = (
+            transcribe_wav(wav, mode="codemix", keyterms=keyterms, family_id=family["id"]).get("transcript") or ""
+        )
+        result = understand_command(transcript, family_id=family["id"])
+        return {"transcript": transcript, **result.model_dump()}
+    finally:
+        dest.unlink(missing_ok=True)
+        wav.unlink(missing_ok=True)
 
 
 @router.delete("/members/{member_id}/data")

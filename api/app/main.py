@@ -36,14 +36,38 @@ app.add_exception_handler(StarletteHTTPException, http_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 
 _HITS: dict[str, deque] = defaultdict(deque)
+_EXPENSIVE_HITS: dict[str, deque] = defaultdict(deque)
+
+
+def _is_expensive_path(path: str, method: str) -> bool:
+    if method != "POST":
+        return False
+    if path in {"/transcribe", "/voice-command"}:
+        return True
+    if path.endswith(("/answer", "/retry", "/question-voice", "/cut", "/call")):
+        return True
+    return False
 
 
 @app.middleware("http")
 async def rate_limit(request: Request, call_next):
-    if request.url.path in {"/health", "/media"} or request.url.path.startswith("/media/"):
+    path = request.url.path
+    if path in {"/health", "/media"} or path.startswith("/media/"):
         return await call_next(request)
     ip = request.client.host if request.client else "unknown"
     now = time()
+
+    if _is_expensive_path(path, request.method):
+        exp_bucket = _EXPENSIVE_HITS[ip]
+        while exp_bucket and now - exp_bucket[0] > 60:
+            exp_bucket.popleft()
+        if len(exp_bucket) >= 10:
+            return JSONResponse(
+                status_code=429,
+                content=error_body("rate_limited", "Too many audio/AI requests right now. Please wait a minute."),
+            )
+        exp_bucket.append(now)
+
     bucket = _HITS[ip]
     while bucket and now - bucket[0] > 60:
         bucket.popleft()
@@ -51,7 +75,7 @@ async def rate_limit(request: Request, call_next):
         return JSONResponse(status_code=429, content=error_body("rate_limited", "Please wait a moment and try again."))
     bucket.append(now)
     response = await call_next(request)
-    log.info("%s %s %s", request.method, request.url.path, response.status_code)
+    log.info("%s %s %s", request.method, path, response.status_code)
     return response
 
 

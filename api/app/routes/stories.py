@@ -134,6 +134,9 @@ async def upload_asker_question_voice(
     story = db.one("select * from stories where id = ? and family_id = ?", (story_id, family["id"]))
     if not story:
         raise AppError("not_found", "Story not found.", 404)
+    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    if pipeline.get("question_cloned"):
+        return {"ok": True, "cloned": True, "cached": True}
     asker = db.one("select * from members where id = ?", (story["asker_id"],))
     teller = db.one("select * from members where id = ?", (story["teller_id"],))
     consent_bytes = await consent_file.read()
@@ -153,37 +156,46 @@ async def upload_asker_question_voice(
     work = settings.data_dir / "work" / story_id
     work.mkdir(parents=True, exist_ok=True)
     raw = work / "asker_voice.webm"
-    raw.write_bytes(voice_bytes)
     wav = work / "asker_voice.wav"
-    audio_svc.convert_to_wav(raw, wav)
-
-    asker_lang = (asker or {}).get("language") or "hi-IN"
-    teller_lang = (teller or {}).get("language") or "ta-IN"
-    pipeline = loads(story.get("pipeline_json"), {}) or {}
-    spoken = pipeline.get("question_translated") or sarvam.translate_text(story["question"], asker_lang, teller_lang)
-    pipeline["question_translated"] = spoken
-
-    voice_id = (asker or {}).get("voice_id")
-    if not voice_id:
-        clip = work / "asker_clone_ref.wav"
-        audio_svc.select_best_clone_clip(wav, clip)
-        voice_id = sarvam.create_voice(clip, f"{(asker or {}).get('name', 'asker')}-voice", asker_lang)
-        db.execute("update members set voice_id = ? where id = ?", (voice_id, story["asker_id"]))
+    clip = work / "asker_clone_ref.wav"
     q_wav = work / "question_cloned.wav"
-    sarvam.clone_speech(voice_id, spoken, teller_lang, q_wav)
-    q_path = f"{family['id']}/{story_id}/question-{secrets.token_hex(8)}.wav"
-    storage.save(q_path, q_wav.read_bytes())
-    existing = db.one("select id from audio where story_id = ? and kind = ?", (story_id, "question"))
-    if existing:
-        db.execute("update audio set path = ?, language = ? where id = ?", (q_path, teller_lang, existing["id"]))
-    else:
-        db.execute(
-            "insert into audio (id, story_id, kind, language, path, created_at) values (?, ?, ?, ?, ?, ?)",
-            (new_id(), story_id, "question", teller_lang, q_path, utcnow()),
+    try:
+        raw.write_bytes(voice_bytes)
+        audio_svc.convert_to_wav(raw, wav)
+        if audio_svc.duration_ms(wav) > settings.max_short_audio_seconds * 1000 + 2000:
+            raise AppError("audio_too_long", "Please keep voice samples under 35 seconds.", 400)
+
+        asker_lang = (asker or {}).get("language") or "hi-IN"
+        teller_lang = (teller or {}).get("language") or "ta-IN"
+        spoken = pipeline.get("question_translated") or sarvam.translate_text(
+            story["question"], asker_lang, teller_lang, family_id=family["id"]
         )
-    pipeline["question_cloned"] = True
-    db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
-    return {"ok": True, "cloned": True}
+        pipeline["question_translated"] = spoken
+
+        voice_id = (asker or {}).get("voice_id")
+        if not voice_id:
+            audio_svc.select_best_clone_clip(wav, clip)
+            voice_id = sarvam.create_voice(
+                clip, f"{(asker or {}).get('name', 'asker')}-voice", asker_lang, family_id=family["id"]
+            )
+            db.execute("update members set voice_id = ? where id = ?", (voice_id, story["asker_id"]))
+        sarvam.clone_speech(voice_id, spoken, teller_lang, q_wav, family_id=family["id"])
+        q_path = f"{family['id']}/{story_id}/question-{secrets.token_hex(8)}.wav"
+        storage.save(q_path, q_wav.read_bytes())
+        existing = db.one("select id from audio where story_id = ? and kind = ?", (story_id, "question"))
+        if existing:
+            db.execute("update audio set path = ?, language = ? where id = ?", (q_path, teller_lang, existing["id"]))
+        else:
+            db.execute(
+                "insert into audio (id, story_id, kind, language, path, created_at) values (?, ?, ?, ?, ?, ?)",
+                (new_id(), story_id, "question", teller_lang, q_path, utcnow()),
+            )
+        pipeline["question_cloned"] = True
+        db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+        return {"ok": True, "cloned": True}
+    finally:
+        for tmp in (raw, wav, clip, q_wav):
+            tmp.unlink(missing_ok=True)
 
 
 @router.post("/stories/{story_id}/retry")

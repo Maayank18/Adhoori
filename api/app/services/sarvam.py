@@ -10,10 +10,13 @@ from app.config import get_settings
 from app.errors import AppError
 from app.fixtures.sample import SAMPLE_STORY
 from app.models.schemas import CutDecision, VoiceCommandResult
+from app.services.budget import check_and_record
 from app.services.cliffhanger import CUT_PROMPT, numbered_sentences_prompt
 
 TRANSLATE_LIMIT = 1900
 CLONE_LIMIT = 900
+MAX_CLONE_TOTAL_CHARS = 3500
+MAX_TTS_CHARS = 500
 
 
 def _client():
@@ -30,6 +33,7 @@ def transcribe_wav(
     language: str | None = None,
     mode: str = "codemix",
     keyterms: list[str] | None = None,
+    family_id: str | None = None,
 ) -> dict[str, Any]:
     settings = get_settings()
     if settings.mock_ai:
@@ -48,6 +52,15 @@ def transcribe_wav(
             start = i * step
             words.append({"text": token, "start": start, "end": min(duration, start + step * 0.9)})
         return {"transcript": text, "language_code": language or "ta-IN", "words": words}
+
+    dur_s = 1
+    try:
+        from app.services.audio import duration_ms
+
+        dur_s = max(1, int(round(duration_ms(path) / 1000.0)))
+    except Exception:
+        dur_s = 1
+    check_and_record("stt", units=dur_s, family_id=family_id)
 
     client = _client()
     kwargs: dict[str, Any] = {
@@ -99,7 +112,13 @@ def check_preserved_names(source_text: str, translated_text: str, names: list[st
     return missing
 
 
-def translate_text(text: str, source: str, target: str, names: list[str] | None = None) -> str:
+def translate_text(
+    text: str,
+    source: str,
+    target: str,
+    names: list[str] | None = None,
+    family_id: str | None = None,
+) -> str:
     settings = get_settings()
     if not text.strip():
         return ""
@@ -133,6 +152,7 @@ def translate_text(text: str, source: str, target: str, names: list[str] | None 
 
     client = _client()
     chunks = _chunk_text(protected, TRANSLATE_LIMIT)
+    check_and_record("translate", units=len(protected), family_id=family_id)
     out: list[str] = []
     for chunk in chunks:
         response = client.text.translate(
@@ -156,7 +176,7 @@ def make_intro_line(teller_name: str, asker_name: str, language: str) -> str:
     return f"A story by {teller_name}, asked by {asker_name}."
 
 
-def choose_cut(sentences: list[dict[str, Any]]) -> CutDecision:
+def choose_cut(sentences: list[dict[str, Any]], family_id: str | None = None) -> CutDecision:
     settings = get_settings()
     if settings.mock_ai:
         max_idx = max(1, len(sentences) - 1)
@@ -179,12 +199,13 @@ def choose_cut(sentences: list[dict[str, Any]]) -> CutDecision:
     prompt = CUT_PROMPT + "\n\n" + numbered_sentences_prompt(sentences)
     last_error = "Cut model did not return JSON."
     for _ in range(2):
+        check_and_record("llm_cut", units=1, family_id=family_id)
         response = client.chat.completions_v2(
             model="sarvam-105b",
             messages=[{"role": "user", "content": prompt}],
             temperature=0.2,
             reasoning_effort="low",
-            max_tokens=2048,
+            max_tokens=600,
             response_format={"type": "json_object"},
         )
         content = response.choices[0].message.content or ""
@@ -196,7 +217,7 @@ def choose_cut(sentences: list[dict[str, Any]]) -> CutDecision:
     raise AppError("cut_failed", last_error, 502)
 
 
-def speak_narration(text: str, language: str, dest: Path) -> Path:
+def speak_narration(text: str, language: str, dest: Path, family_id: str | None = None) -> Path:
     settings = get_settings()
     dest.parent.mkdir(parents=True, exist_ok=True)
     if settings.mock_ai:
@@ -204,10 +225,12 @@ def speak_narration(text: str, language: str, dest: Path) -> Path:
 
         write_tone_wav(dest, seconds=max(1.5, min(6.0, len(text) / 12)), freq=330)
         return dest
+    bounded = text.strip()[:MAX_TTS_CHARS]
+    check_and_record("tts", units=len(bounded), family_id=family_id)
     client = _client()
     speaker = _narrator_for(language)
     response = client.text_to_speech.convert(
-        text=text,
+        text=bounded,
         language_code=language if language in _BULBUL_LANGS else "hi-IN",
         model="bulbul:v4-flash",
         speaker=speaker,
@@ -217,10 +240,11 @@ def speak_narration(text: str, language: str, dest: Path) -> Path:
     return dest
 
 
-def create_voice(clip: Path, name: str, language: str) -> str:
+def create_voice(clip: Path, name: str, language: str, family_id: str | None = None) -> str:
     settings = get_settings()
     if settings.mock_ai:
         return "svc-mock-voice"
+    check_and_record("voice_create", units=1, family_id=family_id)
     client = _client()
     with clip.open("rb") as handle:
         created = client.voice_cloning.create_voice(
@@ -232,7 +256,7 @@ def create_voice(clip: Path, name: str, language: str) -> str:
     return created.data.voice_id
 
 
-def clone_speech(voice_id: str, text: str, language: str, dest: Path) -> Path:
+def clone_speech(voice_id: str, text: str, language: str, dest: Path, family_id: str | None = None) -> Path:
     settings = get_settings()
     dest.parent.mkdir(parents=True, exist_ok=True)
     if settings.mock_ai:
@@ -240,8 +264,10 @@ def clone_speech(voice_id: str, text: str, language: str, dest: Path) -> Path:
 
         write_tone_wav(dest, seconds=max(2.0, min(12.0, len(text) / 10)), freq=196)
         return dest
+    bounded = text.strip()[:MAX_CLONE_TOTAL_CHARS]
+    check_and_record("voice_clone", units=len(bounded), family_id=family_id)
     client = _client()
-    chunks = _chunk_text(text, CLONE_LIMIT)
+    chunks = _chunk_text(bounded, CLONE_LIMIT)
     parts: list[Path] = []
     for i, chunk in enumerate(chunks):
         response = client.voice_cloning.convert(
@@ -270,7 +296,7 @@ def delete_voice(voice_id: str) -> None:
     client.voice_cloning.delete_voice(voice_id=voice_id)
 
 
-def understand_command(transcript: str) -> VoiceCommandResult:
+def understand_command(transcript: str, family_id: str | None = None) -> VoiceCommandResult:
     settings = get_settings()
     if settings.mock_ai:
         lowered = transcript.lower()
@@ -281,6 +307,7 @@ def understand_command(transcript: str) -> VoiceCommandResult:
         if "ask" in lowered or "पूछ" in transcript:
             return VoiceCommandResult(action="ask_question", person="Nani")
         return VoiceCommandResult(action="play_story", person="Nani", topic="shaadi")
+    check_and_record("llm_cmd", units=1, family_id=family_id)
     client = _client()
     response = client.chat.completions_v2(
         model="sarvam-105b-conversations",

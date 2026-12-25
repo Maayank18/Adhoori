@@ -5,6 +5,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.errors import AppError
+from app.services.budget import check_and_record
 
 
 def livekit_configured() -> bool:
@@ -21,6 +22,7 @@ def create_join_token(room: str, identity: str, name: str) -> dict[str, str]:
             "room": room,
             "mock": "true",
         }
+    check_and_record("livekit_token", units=1)
     from livekit import api
 
     token = (

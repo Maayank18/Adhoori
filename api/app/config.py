@@ -28,7 +28,20 @@ class Settings(BaseSettings):
     signed_url_seconds: int = 120
     max_photo_mb: int = 8
     max_audio_mb: int = 20
+    max_audio_seconds: int = 240
+    max_short_audio_seconds: int = 35
+    max_story_cut_changes: int = 2
     unlock_overlap_seconds: int = 60
+
+    # Conservative daily spend circuit breakers (env-overridable).
+    max_daily_sarvam_calls: int = 150
+    max_daily_family_calls: int = 40
+    max_daily_clone_creations: int = 5
+    max_daily_clone_chars: int = 6000
+    max_daily_translate_chars: int = 20000
+    max_daily_tts_chars: int = 5000
+    max_daily_llm_calls: int = 40
+    max_daily_livekit_tokens: int = 60
 
     @property
     def data_dir(self) -> Path:

@@ -49,7 +49,7 @@ def elder_page(token: str):
     spoken = pipeline.get("question_translated")
     if not spoken:
         if asker and teller and asker_lang != teller_lang:
-            spoken = translate_text(question, asker_lang, teller_lang)
+            spoken = translate_text(question, asker_lang, teller_lang, family_id=story["family_id"])
         else:
             spoken = question
         pipeline["question_translated"] = spoken
@@ -59,7 +59,7 @@ def elder_page(token: str):
     if not audio_row:
         settings = get_settings()
         dest = settings.data_dir / "work" / story["id"] / "question.wav"
-        speak_narration(spoken, teller_lang, dest)
+        speak_narration(spoken, teller_lang, dest, family_id=story["family_id"])
         path = f"{story['family_id']}/{story['id']}/question-{secrets.token_hex(8)}.wav"
         get_storage().save(path, dest.read_bytes())
         db.execute(
@@ -68,19 +68,17 @@ def elder_page(token: str):
         )
         audio_row = {"path": path}
 
-    consent_prompt_row = db.one("select * from audio where story_id = ? and kind = ?", (story["id"], "consent_prompt"))
-    if not consent_prompt_row:
+    # Global per-language cache for the static consent prompt (synthesize ONCE per language ever!).
+    storage = get_storage()
+    safe_lang = "".join(ch for ch in teller_lang if ch.isalnum() or ch == "-") or "hi-IN"
+    shared_prompt_key = f"shared/consent_prompt-{safe_lang}.wav"
+    if not storage.exists(shared_prompt_key):
         settings = get_settings()
         prompt_text = CONSENT_PROMPTS.get(teller_lang, CONSENT_PROMPTS["hi-IN"])
-        dest = settings.data_dir / "work" / story["id"] / "consent_prompt.wav"
-        speak_narration(prompt_text, teller_lang, dest)
-        path = f"{story['family_id']}/{story['id']}/consent_prompt-{secrets.token_hex(8)}.wav"
-        get_storage().save(path, dest.read_bytes())
-        db.execute(
-            "insert into audio (id, story_id, kind, language, path, created_at) values (?, ?, ?, ?, ?, ?)",
-            (new_id(), story["id"], "consent_prompt", teller_lang, path, utcnow()),
-        )
-        consent_prompt_row = {"path": path}
+        dest = settings.data_dir / "work" / "shared" / f"consent_prompt-{safe_lang}.wav"
+        speak_narration(prompt_text, teller_lang, dest, family_id=story["family_id"])
+        storage.save(shared_prompt_key, dest.read_bytes())
+    consent_prompt_row = {"path": shared_prompt_key}
 
     consent = db.one("select granted from consents where story_id = ? order by created_at desc", (story["id"],))
     preview_row = db.one("select * from audio where story_id = ? and kind = ?", (story["id"], "part1"))
@@ -136,9 +134,16 @@ def approve_voice(token: str, approved: bool = Form(...)):
 
 @router.post("/ask/{token}/cut")
 def choose_story_cut(token: str, background: BackgroundTasks, cut_after: int = Form(...)):
-    """Allow the teller to pick one of the proposed candidate cut sentences."""
+    """Allow the teller to pick one of the proposed candidate cut sentences (capped to control spend)."""
     _, story = _story_for_token(token)
+    if story["status"] in {"COMPLETE", "PROCESSING"}:
+        raise AppError("conflict", "Cannot change the cut right now.", 409)
     db = get_db()
+    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    changes = int(pipeline.get("cut_changes") or 0)
+    max_changes = get_settings().max_story_cut_changes
+    if changes >= max_changes:
+        raise AppError("cut_limit", "You have already updated the cut for this story.", 429)
     artifacts = db.one("select * from processing_artifacts where story_id = ?", (story["id"],)) or {}
     cut_info = loads(artifacts.get("cut_json"), {}) or {}
     candidates = cut_info.get("candidates") or []
@@ -147,7 +152,7 @@ def choose_story_cut(token: str, background: BackgroundTasks, cut_after: int = F
         raise AppError("invalid_cut", "That cut option is not available for this story.", 400)
     cut_info["cut_ms"] = int(match["cut_ms"])
     db.execute("update processing_artifacts set cut_json = ? where story_id = ?", (dumps(cut_info), story["id"]))
-    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    pipeline["cut_changes"] = changes + 1
     pipeline.pop("translated_p1", None)
     pipeline.pop("translated_p2", None)
     pipeline.pop("cloned_p1_ready", None)

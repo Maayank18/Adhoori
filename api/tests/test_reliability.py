@@ -33,7 +33,7 @@ def test_elder_question_translated_only_once_across_polls(client, monkeypatch):
     _, _, story = _create_story(client)
     calls = 0
 
-    def fake_translate(text, _src, _tgt):
+    def fake_translate(text, _src, _tgt, family_id=None):
         nonlocal calls
         calls += 1
         return f"TA:{text}"
