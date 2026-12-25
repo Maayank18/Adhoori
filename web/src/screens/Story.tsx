@@ -580,15 +580,15 @@ export function StoryScreen() {
 
         {phase === 'interval' && story.suspense !== false && (
           <motion.div
-            className="fixed inset-0 z-40 mx-auto flex max-w-[480px] flex-col items-center justify-center px-6 text-center"
+            className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6 text-center"
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: reduce ? 0.2 : 0.45 }}
           >
             <p className="text-xs uppercase tracking-[0.34em] text-[#F2A33A]">मध्यांतर · INTERVAL</p>
-            <h2 className="display mt-3 text-4xl text-[#F6EFE2]">कहानी अभी बाकी है</h2>
-            {story.follow_up && <p className="mt-3 max-w-xs text-base text-[#F6EFE2]/85">{story.follow_up}</p>}
-            <div className="mt-8 grid w-full gap-3">
+            <h2 className="display mt-3 text-4xl text-[#F6EFE2] md:text-5xl">कहानी अभी बाकी है</h2>
+            {story.follow_up && <p className="mt-3 max-w-md text-base text-[#F6EFE2]/85">{story.follow_up}</p>}
+            <div className="mt-8 grid w-full max-w-sm gap-3">
               <TicketButton
                 label={`Call ${story.teller.name} for the second half`}
                 onClick={() => navigate(`/story/${story.id}/call`)}

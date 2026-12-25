@@ -29,7 +29,7 @@ export function LetterboxUploadOverlay({ previewUrl, open }: Props) {
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-0 z-50 mx-auto flex max-w-[480px] flex-col items-center justify-center bg-[#0E0F22]/94 px-6 text-center backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0E0F22]/94 px-6 text-center backdrop-blur-sm"
     >
       {/* Ambient golden dust motes */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">

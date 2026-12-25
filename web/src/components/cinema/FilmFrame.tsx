@@ -9,22 +9,22 @@ type Props = {
 export function FilmFrame({ children, letterbox = false, className = '' }: Props) {
   return (
     <div className={`theatre-shell relative overflow-x-hidden ${letterbox ? 'pt-6 pb-6' : ''} ${className}`}>
-      {letterbox && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto h-6 max-w-[480px] bg-black" />}
+      {letterbox && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-30 h-6 bg-black" />}
       {children}
-      {letterbox && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto h-6 max-w-[480px] bg-black" />}
+      {letterbox && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 h-6 bg-black" />}
 
-      {/* Vignette */}
+      {/* Full-viewport soft Vignette */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-40 mx-auto max-w-[480px]"
+        className="pointer-events-none fixed inset-0 z-40"
         style={{
-          background: 'radial-gradient(ellipse at center, transparent 58%, rgba(14, 15, 34, 0.55) 100%)',
+          background: 'radial-gradient(ellipse at center, transparent 62%, rgba(14, 15, 34, 0.45) 100%)',
         }}
       />
-      {/* SVG Film Grain (6% opacity) */}
+      {/* Full-viewport subtle SVG Film Grain (4.5% opacity) */}
       <svg
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-40 mx-auto h-full w-full max-w-[480px] opacity-[0.06]"
+        className="pointer-events-none fixed inset-0 z-40 h-full w-full opacity-[0.045]"
         xmlns="http://www.w3.org/2000/svg"
       >
         <filter id="adhoori-grain">

@@ -350,14 +350,14 @@ export function SampleScreen() {
         <Curtains visible={cliff && !unlocked} open={false} />
         {cliff && !unlocked && (
           <motion.div
-            className="fixed inset-0 z-40 mx-auto flex max-w-[480px] flex-col items-center justify-center px-6 text-center"
+            className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6 text-center"
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
           >
             <p className="text-xs uppercase tracking-[0.3em] text-[#F2A33A]">मध्यांतर · SAMPLE</p>
-            <h2 className="display mt-2 text-3xl text-[#F6EFE2]">कहानी अभी बाकी है</h2>
-            <p className="mt-2 text-sm text-[#F6EFE2]/80">{sample.follow_up}</p>
-            <div className="mt-6 grid w-full gap-2">
+            <h2 className="display mt-2 text-3xl text-[#F6EFE2] md:text-4xl">कहानी अभी बाकी है</h2>
+            <p className="mt-2 max-w-md text-sm text-[#F6EFE2]/80">{sample.follow_up}</p>
+            <div className="mt-6 grid w-full max-w-sm gap-2">
               <TicketButton
                 label="Simulate call & unlock Part 2"
                 onClick={() => {

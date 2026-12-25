@@ -10,7 +10,7 @@ type Props = {
 
 export function Curtains({ open, onDone, visible = true, fullWidth = false }: Props) {
   const reduce = useReducedMotion()
-  const widthClass = fullWidth ? '' : 'mx-auto max-w-[480px]'
+  const widthClass = fullWidth ? '' : ''
 
   useEffect(() => {
     if (!visible || !onDone) return
