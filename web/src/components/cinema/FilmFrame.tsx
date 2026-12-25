@@ -8,7 +8,7 @@ type Props = {
 
 export function FilmFrame({ children, letterbox = false, className = '' }: Props) {
   return (
-    <div className={`theatre-shell relative overflow-x-hidden ${className}`}>
+    <div className={`theatre-shell relative overflow-x-hidden ${letterbox ? 'pt-6 pb-6' : ''} ${className}`}>
       {letterbox && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-30 mx-auto h-6 max-w-[480px] bg-black" />}
       {children}
       {letterbox && <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto h-6 max-w-[480px] bg-black" />}

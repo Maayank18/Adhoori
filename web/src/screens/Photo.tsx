@@ -61,8 +61,18 @@ export function PhotoScreen() {
   if (!photo) {
     return (
       <FilmFrame>
-        <main className="screen flex flex-col justify-center text-center">
-          <p className="muted">{error || 'Opening the photograph…'}</p>
+        <main className="screen flex flex-col items-center justify-center gap-4 text-center">
+          <p className={error ? 'text-[#F6EFE2]' : 'muted'}>{error || 'Opening the photograph…'}</p>
+          {error && (
+            <div className="flex gap-2">
+              <button type="button" className="btn" onClick={load}>
+                Try again
+              </button>
+              <Link to="/" className="btn secondary">
+                Back
+              </Link>
+            </div>
+          )}
         </main>
       </FilmFrame>
     )

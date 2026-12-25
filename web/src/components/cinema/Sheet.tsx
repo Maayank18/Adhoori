@@ -59,7 +59,7 @@ export function Sheet({ open, onClose, title, children }: Props) {
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="card w-full max-w-[460px] outline-none"
+        className="card max-h-[88dvh] w-full max-w-[460px] overflow-y-auto outline-none"
       >
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="display text-2xl text-[#241C16]">{title}</h2>

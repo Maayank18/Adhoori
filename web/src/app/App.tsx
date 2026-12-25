@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Link, Route, Routes } from 'react-router-dom'
 import { DemoBadge } from '../components/DemoBadge'
+import { FilmFrame } from '../components/cinema/FilmFrame'
 import { AanganScreen } from '../screens/Aangan'
 import { AskScreen } from '../screens/Ask'
 import { CallScreen } from '../screens/Call'
@@ -28,6 +29,20 @@ export default function App() {
         <Route path="/story/:id/call" element={<CallScreen />} />
         <Route path="/aangan" element={<AanganScreen />} />
         <Route path="/sample" element={<SampleScreen />} />
+        <Route
+          path="*"
+          element={
+            <FilmFrame>
+              <main className="screen flex flex-col items-center justify-center text-center">
+                <h1 className="display text-4xl">Scene not found</h1>
+                <p className="muted mt-2 text-sm">This link does not match any screen in Adhoori.</p>
+                <Link to="/" className="btn mt-6">
+                  Go home
+                </Link>
+              </main>
+            </FilmFrame>
+          }
+        />
       </Routes>
     </>
   )

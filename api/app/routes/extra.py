@@ -168,8 +168,11 @@ def sample_story():
             storage.save(p1_key, real_part1.read_bytes())
     else:
         p1_key = "sample/part1.wav"
-        if not (folder / "part1.wav").exists():
-            write_tone_wav(folder / "part1.wav", seconds=8, freq=196)
+        local_p1 = folder / "part1.wav"
+        if not local_p1.exists():
+            write_tone_wav(local_p1, seconds=8, freq=196)
+        if not storage.exists(p1_key):
+            storage.save(p1_key, local_p1.read_bytes())
 
     if real_part2:
         p2_key = f"sample/{real_part2.name}"
@@ -177,8 +180,11 @@ def sample_story():
             storage.save(p2_key, real_part2.read_bytes())
     else:
         p2_key = "sample/part2.wav"
-        if not (folder / "part2.wav").exists():
-            write_tone_wav(folder / "part2.wav", seconds=5, freq=247)
+        local_p2 = folder / "part2.wav"
+        if not local_p2.exists():
+            write_tone_wav(local_p2, seconds=5, freq=247)
+        if not storage.exists(p2_key):
+            storage.save(p2_key, local_p2.read_bytes())
 
     original_url = None
     if real_original:

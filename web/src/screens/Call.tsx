@@ -105,7 +105,7 @@ export function CallScreen({ elder = false }: { elder?: boolean }) {
           }>(`/ask/${elderToken}`)
           if (cancelled) return
           setPhoto(page.photo_url)
-          setFollow(page.follow_up || follow)
+          setFollow(page.follow_up || 'Ask what happened next.')
           setTeller(page.teller_name)
           setLanguage(page.language || 'hi-IN')
         } else if (familyToken) {
@@ -117,7 +117,7 @@ export function CallScreen({ elder = false }: { elder?: boolean }) {
           }>(`/stories/${storyId}`, { token: familyToken })
           if (cancelled) return
           setPhoto(story.photo_url)
-          setFollow(story.follow_up || follow)
+          setFollow(story.follow_up || 'Ask what happened next.')
           setTeller(story.teller.name)
           if (story.tag) setTag(story.tag)
         }
@@ -407,14 +407,16 @@ export function CallScreen({ elder = false }: { elder?: boolean }) {
                   </div>
                 </>
               )}
-              <a
-                className="text-center text-sm text-[#F6EFE2]/75 underline"
-                href={`https://wa.me/?text=${encodeURIComponent('I am calling you on Adhoori. Open the same story link and tap Join call.')}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Ping {teller} on WhatsApp
-              </a>
+              {!elder && (
+                <a
+                  className="text-center text-sm text-[#F6EFE2]/75 underline"
+                  href={`https://wa.me/?text=${encodeURIComponent('I am calling you on Adhoori. Open the same story link and tap Join call.')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Ping {teller} on WhatsApp
+                </a>
+              )}
             </div>
           )}
         </div>

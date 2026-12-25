@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { copyFor } from '../app/i18n'
@@ -45,22 +45,24 @@ export function AskScreen() {
   const [keptBlob, setKeptBlob] = useState<Blob | null>(null)
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [elapsed, setElapsed] = useState(0)
+  const stopRef = useRef(recorder.stop)
+  stopRef.current = recorder.stop
 
-  const load = () => {
+  const load = useCallback(() => {
     if (!token) return
     api<Elder>(`/ask/${token}`)
       .then((res) => {
         setData(res)
-        if (res.consent_granted !== null && step < 3) setStep(3)
+        if (res.consent_granted !== null) setStep((prev) => (prev < 3 ? 3 : prev))
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'This link is not valid.'))
-  }
+  }, [token])
 
   useEffect(() => {
     load()
-  }, [token])
+  }, [load])
 
-  usePolling(load, 3000, Boolean(token))
+  usePolling(load, 3000, Boolean(token) && !recorder.recording && data?.status !== 'COMPLETE')
 
   useEffect(() => {
     if (recorder.blob) setKeptBlob(recorder.blob)
@@ -69,17 +71,19 @@ export function AskScreen() {
   // Recording timer: warn at 3 min (180s), auto-stop at 4 min (240s).
   useEffect(() => {
     if (!recorder.recording) {
-      setElapsed(0)
       return
     }
     const timer = window.setInterval(() => {
       setElapsed((prev) => {
         const next = prev + 1
-        if (next >= 240) recorder.stop()
+        if (next >= 240) stopRef.current()
         return next
       })
     }, 1000)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearInterval(timer)
+      setElapsed(0)
+    }
   }, [recorder.recording])
 
   if (!data) {
@@ -263,12 +267,13 @@ export function AskScreen() {
             </p>
             <h1 className="mt-2 text-3xl font-bold text-[#241C16]">{data.question}</h1>
             <audio className="mt-5 w-full" controls src={data.question_audio_url} />
+            <p className="mt-2 text-center text-base text-[#241C16]/70">{t.listen}</p>
             <button
               type="button"
-              className="btn elder-action mt-6 w-full"
+              className="btn elder-action mt-5 w-full"
               onClick={() => setStep(2)}
             >
-              {t.listen} →
+              Next →
             </button>
           </section>
         )}

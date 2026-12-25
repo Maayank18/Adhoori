@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from app.auth import require_family
 from app.db import get_db, new_id, utcnow
 from app.models.schemas import FamilyCreate
-from app.security import hash_token, new_token
+from app.security import hash_token, new_token, public_media_url
 
 router = APIRouter()
 
@@ -40,6 +40,8 @@ def me(family: dict = Depends(require_family)):
     db = get_db()
     members = db.query("select id, name, relation, language, voice_id from members where family_id = ?", (family["id"],))
     photos = db.query("select id, path, created_at from photos where family_id = ? order by created_at desc", (family["id"],))
+    for photo in photos:
+        photo["url"] = public_media_url(photo["path"])
     stories = db.query(
         "select id, photo_id, teller_id, question, status, title, created_at from stories where family_id = ? order by created_at desc",
         (family["id"],),

@@ -166,6 +166,8 @@ export function StoryScreen() {
   )
 
   useEffect(() => {
+    srcKeyRef.current = ''
+    setActiveSrc('')
     if (!token) {
       navigate('/')
       return
@@ -213,11 +215,9 @@ export function StoryScreen() {
   }, [phase, reduce, schedule])
 
   // Auto-hide controls after 3s while playing.
+  const showControls = !isPlaying || (phase !== 'playing' && phase !== 'secondHalf') || controlsVisible
   useEffect(() => {
-    if (!isPlaying || (phase !== 'playing' && phase !== 'secondHalf')) {
-      setControlsVisible(true)
-      return
-    }
+    if (!isPlaying || (phase !== 'playing' && phase !== 'secondHalf')) return
     const t = schedule(() => setControlsVisible(false), 3000)
     return () => window.clearTimeout(t)
   }, [isPlaying, phase, controlsVisible, schedule])
@@ -254,8 +254,18 @@ export function StoryScreen() {
   if (!story) {
     return (
       <FilmFrame>
-        <main className="screen flex flex-col justify-center text-center">
-          <p className="muted">{error || 'Opening the film reel…'}</p>
+        <main className="screen flex flex-col items-center justify-center gap-4 text-center">
+          <p className={error ? 'text-[#F6EFE2]' : 'muted'}>{error || 'Opening the film reel…'}</p>
+          {error && (
+            <div className="flex gap-2">
+              <button type="button" className="btn" onClick={() => void load()}>
+                Try again
+              </button>
+              <Link to="/" className="btn secondary">
+                Back
+              </Link>
+            </div>
+          )}
         </main>
       </FilmFrame>
     )
@@ -417,7 +427,7 @@ export function StoryScreen() {
                 {activeSrc && (
                   <div
                     className="mt-4 transition-opacity duration-300"
-                    style={{ opacity: controlsVisible || !isPlaying ? 1 : 0.4 }}
+                    style={{ opacity: showControls ? 1 : 0.45 }}
                   >
                     <ReelPlayer
                       ref={playerRef}
@@ -434,6 +444,9 @@ export function StoryScreen() {
                       onEnded={() => {
                         if (phase === 'secondHalf') {
                           dispatch({ type: 'PART2_ENDED' })
+                        } else if (story.status === 'COMPLETE' && phase === 'playing') {
+                          dispatch({ type: 'WATCH_SECOND_HALF' })
+                          schedule(() => void playerRef.current?.play(), 220)
                         } else if (story.status !== 'COMPLETE' && story.suspense !== false) {
                           sessionStorage.setItem(`adhoori.seen.${story.id}`, '1')
                           dispatch({ type: 'PART1_ENDED' })
@@ -462,6 +475,53 @@ export function StoryScreen() {
                       )}
                     </div>
                   </div>
+                )}
+
+                {/* Heirloom Cream Letter Card */}
+                {(story.transcript_part1 || story.transcript_original_part1) && (
+                  <article className="relative mt-6 overflow-hidden rounded-[22px] bg-[#F6EFE2] p-5 text-[#241C16] shadow-2xl">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-2.5 rounded-[16px] border border-[#8E2F2A]/22"
+                    />
+                    <div className="relative px-2 py-1">
+                      <div className="mb-3 flex items-center justify-between border-b border-[#241C16]/12 pb-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#8E2F2A] text-xs font-bold text-[#F6EFE2] shadow-sm">
+                            अ
+                          </span>
+                          <span className="text-xs font-bold uppercase tracking-[0.18em] text-[#8E2F2A]">
+                            From {story.teller.name}’s voice
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-semibold text-[#241C16]/55">
+                          {story.status === 'COMPLETE' ? 'Complete letter' : 'Half letter'}
+                        </span>
+                      </div>
+                      <p className="text-[17px] leading-[1.75] text-[#241C16]/92">
+                        {original ? story.transcript_original_part1 : story.transcript_part1}
+                      </p>
+                      {story.status === 'COMPLETE' && story.transcript_part2 ? (
+                        <div className="mt-4 border-t border-dashed border-[#5E8C6A]/50 pt-4">
+                          <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-[#5E8C6A]">
+                            Unlocked ending
+                          </p>
+                          <p className="text-[17px] leading-[1.75] text-[#241C16]">
+                            {story.transcript_part2}
+                          </p>
+                        </div>
+                      ) : story.suspense !== false ? (
+                        <div className="mt-4 rounded-xl border border-dashed border-[#8E2F2A]/40 bg-[#8E2F2A]/[0.06] px-4 py-3 text-center">
+                          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#8E2F2A]">
+                            Sealed · कहानी अभी बाकी है
+                          </p>
+                          <p className="mt-1 text-xs text-[#241C16]/70">
+                            The rest of this letter opens after a 60-second call with {story.teller.name}.
+                          </p>
+                        </div>
+                      ) : null}
+                    </div>
+                  </article>
                 )}
 
                 {story.suspense === false && story.status !== 'COMPLETE' && (

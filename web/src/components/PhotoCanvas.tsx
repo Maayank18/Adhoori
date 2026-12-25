@@ -45,7 +45,7 @@ export function PhotoCanvas({ src, tags, sepia, draftPin, onTap, onTag }: Props)
         <button
           key={tag.id}
           type="button"
-          className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center bg-transparent border-0 p-0"
+          className="absolute -translate-x-1/2 -translate-y-1/2 border-0 bg-transparent p-0"
           style={{ left: `${tag.x * 100}%`, top: `${tag.y * 100}%` }}
           onPointerDown={(event) => {
             event.stopPropagation()
@@ -53,10 +53,10 @@ export function PhotoCanvas({ src, tags, sepia, draftPin, onTap, onTag }: Props)
           }}
         >
           <span
-            className="h-14 w-14 rounded-full border-2 border-[#F2A33A]"
+            className="block h-14 w-14 rounded-full border-2 border-[#F2A33A]"
             style={{ boxShadow: '0 0 18px rgba(242, 163, 58, 0.7)' }}
           />
-          <span className="mt-1 rounded-full bg-[#0E0F22]/85 px-2.5 py-0.5 text-xs font-bold text-[#F6EFE2] shadow">
+          <span className="absolute left-1/2 top-full mt-1.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#0E0F22]/88 px-2.5 py-0.5 text-xs font-bold text-[#F6EFE2] shadow">
             {tag.name}
           </span>
         </button>

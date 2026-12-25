@@ -12,7 +12,7 @@ import { useSession } from '../store/session'
 
 type Me = {
   family: { id: string; name: string }
-  photos: { id: string }[]
+  photos: { id: string; url?: string }[]
   stories: { id: string; photo_id: string; status: string; title: string | null; question: string }[]
 }
 
@@ -98,12 +98,14 @@ export function Welcome() {
   // Signed-in Home screen
   if (session.token) {
     const stories = me?.stories || []
+    const photos = me?.photos || []
+    const photoUrlById = new Map(photos.map((p) => [p.id, p.url]))
     const nowShowing = stories.filter((s) => s.status !== 'COMPLETE')
     const completed = stories.filter((s) => s.status === 'COMPLETE')
 
     return (
       <FilmFrame>
-        <main className="screen pb-16">
+        <main className="screen pb-16 pt-8">
           <header className="flex items-center justify-between gap-2">
             <div>
               <p className="text-xs uppercase tracking-[0.26em] text-[#F2A33A]">{session.familyName}</p>
@@ -136,6 +138,7 @@ export function Welcome() {
                   <PosterCard
                     key={story.id}
                     to={`/story/${story.id}`}
+                    photo={photoUrlById.get(story.photo_id)}
                     title={story.title || story.question}
                     status={story.status}
                   />
@@ -157,9 +160,32 @@ export function Welcome() {
                   <PosterCard
                     key={story.id}
                     to={`/story/${story.id}`}
+                    photo={photoUrlById.get(story.photo_id)}
                     title={story.title || story.question}
                     status={story.status}
                   />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {photos.length > 0 && (
+            <section className="mt-7">
+              <h2 className="text-xs font-bold uppercase tracking-[0.26em] text-[#F6EFE2]/65">Your photos</h2>
+              <div className="-mx-4 mt-3 flex gap-3 overflow-x-auto px-4 pb-1">
+                {photos.map((photo) => (
+                  <Link
+                    key={photo.id}
+                    to={`/photo/${photo.id}`}
+                    className="block h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-[#F6EFE2]/20 bg-[#1B1C3A]"
+                    aria-label="Open family photo"
+                  >
+                    {photo.url ? (
+                      <img src={photo.url} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-xs text-[#F6EFE2]/60">Photo</div>
+                    )}
+                  </Link>
                 ))}
               </div>
             </section>

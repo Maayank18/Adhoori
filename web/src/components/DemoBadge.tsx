@@ -30,7 +30,7 @@ export function DemoBadge() {
   return (
     <div
       role="status"
-      className="fixed right-3 top-3 z-50 rounded-full border border-[#F2A33A]/50 bg-[#0E0F22]/90 px-3 py-1 text-xs font-semibold tracking-wide text-[#F2A33A] backdrop-blur"
+      className="pointer-events-none fixed left-1/2 top-1 z-50 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#F2A33A]/50 bg-[#0E0F22]/95 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#F2A33A] shadow backdrop-blur"
     >
       Demo mode
     </div>

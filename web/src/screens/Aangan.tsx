@@ -79,8 +79,10 @@ export function AanganScreen() {
           const matches = data.waiting.filter((s) => matchesQuery(s, result.person, result.topic))
           if (matches.length === 1) {
             setPendingCall(matches[0])
-          } else {
+          } else if (matches.length > 1 || data.waiting.length > 0) {
             setDisambiguate(matches.length > 0 ? matches : data.waiting)
+          } else {
+            setError('No stories are waiting for a call right now.')
           }
           return
         }
@@ -178,6 +180,9 @@ export function AanganScreen() {
         )}
 
         {commandNote && <p className="muted mt-4 text-xs">Heard: “{commandNote}”</p>}
+        {recorder.error === 'denied' && (
+          <p className="mt-3 text-sm text-[#C8644A]">Microphone permission was denied. Allow mic access to use voice commands.</p>
+        )}
         {error && <p className="mt-3 text-sm text-[#C8644A]">{error}</p>}
 
         {/* Voice command mic button */}

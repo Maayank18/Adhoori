@@ -57,9 +57,17 @@ export function SampleScreen() {
   const [unlocked, setUnlocked] = useState(false)
   const [showOriginal, setShowOriginal] = useState(false)
   const [showAudioNote, setShowAudioNote] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const loadSample = () => {
+    setLoadError(null)
+    api<Sample>('/sample')
+      .then(setSample)
+      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Could not load the sample film.'))
+  }
 
   useEffect(() => {
-    api<Sample>('/sample').then(setSample).catch(() => setSample(null))
+    loadSample()
   }, [])
 
   useEffect(() => {
@@ -89,8 +97,20 @@ export function SampleScreen() {
   if (!sample) {
     return (
       <FilmFrame>
-        <main className="screen flex flex-col justify-center text-center">
-          <p className="muted">Preparing the sample film…</p>
+        <main className="screen flex flex-col items-center justify-center gap-4 text-center">
+          <p className={loadError ? 'text-[#F6EFE2]' : 'muted'}>
+            {loadError || 'Preparing the sample film…'}
+          </p>
+          {loadError && (
+            <div className="flex gap-2">
+              <button type="button" className="btn" onClick={loadSample}>
+                Try again
+              </button>
+              <Link to="/" className="btn secondary">
+                Back
+              </Link>
+            </div>
+          )}
         </main>
       </FilmFrame>
     )
@@ -198,6 +218,7 @@ export function SampleScreen() {
           <ReelPlayer
             src={audioSrc}
             cues={cues}
+            autoPlay={unlocked}
             onDuration={(d) => setDuration(d)}
             onCue={(c, idx) => {
               setCue(c)
