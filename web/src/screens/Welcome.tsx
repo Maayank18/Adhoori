@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { LANGUAGES } from '../app/i18n'
 import { AdhooriLogo } from '../components/cinema/AdhooriLogo'
@@ -12,8 +12,12 @@ import { useSession } from '../store/session'
 
 export function Welcome() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const reduce = useReducedMotion()
   const session = useSession()
+  const showLanding = searchParams.get('landing') === '1'
+  const isSignedIn = Boolean(session.token)
+  const homePath = session.lastView === 'aangan' ? '/aangan' : '/home'
 
   const [mode, setMode] = useState<'landing' | 'setup' | 'pair'>('landing')
   const [setupStep, setSetupStep] = useState<1 | 2 | 3>(1)
@@ -30,12 +34,13 @@ export function Welcome() {
     session.hydrate()
   }, [])
 
-  // Redirect signed-in users straight to their remembered view (/home or /aangan).
+  // Redirect signed-in users straight to their remembered view (/home or /aangan)
+  // unless they explicitly opened the landing page (e.g. clicking the logo).
   useEffect(() => {
-    if (session.token) {
-      navigate(session.lastView === 'aangan' ? '/aangan' : '/home', { replace: true })
+    if (session.token && !showLanding) {
+      navigate(homePath, { replace: true })
     }
-  }, [session.token, session.lastView, navigate])
+  }, [session.token, showLanding, homePath, navigate])
 
   // Trailer sequence (only triggered after explicit user tap).
   useEffect(() => {
@@ -273,10 +278,11 @@ export function Welcome() {
           </p>
           <div className="mt-7 grid w-full max-w-xs gap-3">
             <TicketButton
-              label="Start your family’s film"
+              label={isSignedIn ? 'Back to Home' : 'Start your family’s film'}
               onClick={() => {
                 setTrailerScene(0)
-                setMode('setup')
+                if (isSignedIn) navigate(homePath)
+                else setMode('setup')
               }}
             />
             <Link to="/sample" className="btn secondary text-center">
@@ -304,20 +310,39 @@ export function Welcome() {
             <Link to="/sample" className="muted px-3 py-1.5 text-sm hover:text-[#F6EFE2]">
               Hear sample
             </Link>
-            <button
-              type="button"
-              onClick={() => setMode('pair')}
-              className="rounded-full border border-[#F6EFE2]/22 px-4 py-1.5 text-sm font-semibold text-[#F6EFE2] hover:border-[#F2A33A]"
-            >
-              Pair a device
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('setup')}
-              className="rounded-full bg-[#F2A33A] px-5 py-1.5 text-sm font-bold text-[#0E0F22] shadow"
-            >
-              Open Aangan
-            </button>
+            {isSignedIn ? (
+              <>
+                <Link
+                  to="/home"
+                  className="rounded-full border border-[#F6EFE2]/22 px-4 py-1.5 text-sm font-semibold text-[#F6EFE2] hover:border-[#F2A33A]"
+                >
+                  Home
+                </Link>
+                <Link
+                  to="/aangan"
+                  className="rounded-full bg-[#F2A33A] px-5 py-1.5 text-sm font-bold text-[#0E0F22] shadow"
+                >
+                  Open Aangan
+                </Link>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setMode('pair')}
+                  className="rounded-full border border-[#F6EFE2]/22 px-4 py-1.5 text-sm font-semibold text-[#F6EFE2] hover:border-[#F2A33A]"
+                >
+                  Pair a device
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('setup')}
+                  className="rounded-full bg-[#F2A33A] px-5 py-1.5 text-sm font-bold text-[#0E0F22] shadow"
+                >
+                  Open Aangan
+                </button>
+              </>
+            )}
           </nav>
           {trailerScene > 0 && trailerScene < 3 && (
             <button type="button" className="muted text-xs md:hidden" onClick={() => setTrailerScene(3)}>
@@ -344,9 +369,9 @@ export function Welcome() {
           <div className="mt-7 grid gap-3 sm:mx-auto sm:w-full sm:max-w-md md:mx-0">
             <div className="grid gap-3 md:flex md:items-center">
               <TicketButton
-                label="Start your family’s film"
+                label={isSignedIn ? (session.lastView === 'aangan' ? 'Back to Aangan' : 'Back to Home') : 'Start your family’s film'}
                 className="md:w-auto md:px-8"
-                onClick={() => setMode('setup')}
+                onClick={() => (isSignedIn ? navigate(homePath) : setMode('setup'))}
               />
               {trailerScene === 0 && (
                 <button
@@ -363,9 +388,18 @@ export function Welcome() {
               <Link to="/sample" className="btn secondary flex items-center justify-center text-center !text-sm">
                 Hear the sample
               </Link>
-              <button type="button" className="btn secondary !text-sm" onClick={() => setMode('pair')}>
-                Pair a device
-              </button>
+              {isSignedIn ? (
+                <Link
+                  to={session.lastView === 'aangan' ? '/home' : '/aangan'}
+                  className="btn secondary flex items-center justify-center text-center !text-sm"
+                >
+                  {session.lastView === 'aangan' ? 'Open Home' : 'Open Aangan'}
+                </Link>
+              ) : (
+                <button type="button" className="btn secondary !text-sm" onClick={() => setMode('pair')}>
+                  Pair a device
+                </button>
+              )}
             </div>
           </div>
 
@@ -456,9 +490,9 @@ export function Welcome() {
 
         <div className="mt-10 flex flex-col items-center gap-3 text-center">
           <TicketButton
-            label="Start your family’s film"
+            label={isSignedIn ? (session.lastView === 'aangan' ? 'Back to Aangan' : 'Back to Home') : 'Start your family’s film'}
             className="max-w-xs"
-            onClick={() => setMode('setup')}
+            onClick={() => (isSignedIn ? navigate(homePath) : setMode('setup'))}
           />
           <button
             type="button"

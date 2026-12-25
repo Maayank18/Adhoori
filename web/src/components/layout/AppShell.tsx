@@ -41,7 +41,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
       {/* Desktop / Tablet Top Bar (>= 768px) */}
       <header className="sticky top-0 z-30 hidden border-b border-[#F6EFE2]/12 bg-[#0E0F22]/90 backdrop-blur-md md:block">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
-          <Link to="/home" className="shrink-0">
+          <Link to="/?landing=1" aria-label="Adhoori welcome page and guide" className="shrink-0">
             <AdhooriLogo size="sm" />
           </Link>
 
@@ -113,7 +113,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
 
       {/* Mobile Compact Top Bar (< 768px) */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[#F6EFE2]/12 bg-[#0E0F22]/92 px-3.5 backdrop-blur-md md:hidden">
-        <Link to="/home" className="shrink-0">
+        <Link to="/?landing=1" aria-label="Adhoori welcome page and guide" className="shrink-0">
           <AdhooriLogo size="sm" />
         </Link>
         <div className="flex items-center gap-2">
