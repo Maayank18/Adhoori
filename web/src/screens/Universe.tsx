@@ -142,39 +142,62 @@ export function UniverseScreen() {
         {error && <p className="dark-card relative z-10">{error}</p>}
 
         {loaded && people.length === 0 && !error && (
-          <div className="dark-card relative z-10 max-w-md text-center">
-            <h1 className="display text-3xl">Your Universe is waiting</h1>
-            <p className="muted mt-2 text-sm">
-              Share your first speaking photo to begin travelling between worlds and voices.
+          <div className="relative z-10 max-w-lg overflow-hidden rounded-[28px] border border-[#F2A33A]/28 bg-[radial-gradient(circle_at_50%_0%,rgba(242,163,58,0.16),rgba(20,21,46,0.96)_62%)] p-7 text-center shadow-[0_24px_60px_rgba(0,0,0,0.5)]">
+            <div className="film-sprockets mb-5 opacity-45" />
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-[#F2A33A]/45 bg-[#F2A33A]/12 text-[#F8C268]">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-7 w-7" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <ellipse cx="12" cy="12" rx="10" ry="4.5" transform="rotate(-24 12 12)" />
+                <circle cx="18.5" cy="7" r="1.2" fill="currentColor" stroke="none" />
+              </svg>
+            </div>
+            <h1 className="display mt-4 text-3xl text-[#F6EFE2]">Memory Universe</h1>
+            <p className="muted mt-2 text-sm leading-relaxed">
+              Swipe left &amp; right through one person’s speaking photos, and up &amp; down to move between people you love. Add your first memory to begin.
             </p>
-            <Link to="/share-memory" className="btn mt-5 inline-flex">
-              Share a speaking photo
-            </Link>
+            <div className="mt-6 flex flex-col justify-center gap-2.5 sm:flex-row">
+              <Link to="/share-memory" className="btn inline-flex items-center justify-center">
+                Share a speaking photo
+              </Link>
+              <Link to="/sample" className="btn secondary inline-flex items-center justify-center">
+                Hear sample film
+              </Link>
+            </div>
+            <div className="film-sprockets mt-6 opacity-45" />
           </div>
         )}
 
         {person && memory && (
-          <div className="relative z-10 flex w-full max-w-md flex-col items-center gap-3">
+          <div className="relative z-10 flex w-full max-w-lg flex-col items-center gap-3.5">
             {/* Person indicator */}
-            <div className="flex w-full items-center justify-between text-xs text-[#F6EFE2]/80">
+            <div className="flex w-full items-center justify-between gap-2 text-xs text-[#F6EFE2]/82">
               <button
                 type="button"
                 disabled={personIdx === 0}
                 onClick={prevPerson}
-                className="rounded-full border border-[#F6EFE2]/20 bg-[#0E0F22]/70 px-3 py-1 disabled:opacity-30"
+                className="inline-flex h-8 items-center gap-1 rounded-full border border-[#F6EFE2]/18 bg-[#0E0F22]/78 px-3 font-medium backdrop-blur-md transition-colors hover:border-[#F2A33A]/55 disabled:opacity-30"
               >
-                ↑ Prev person
+                <span aria-hidden="true">↑</span>
+                <span>Prev</span>
               </button>
-              <Link to={`/aangan/${person.id}`} className="font-bold text-[#F2A33A]">
-                {person.name} · {personIdx + 1}/{people.length}
+              <Link
+                to={`/aangan/${person.id}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#F2A33A]/35 bg-[#0E0F22]/82 px-3.5 py-1 font-semibold text-[#F8C268] backdrop-blur-md transition-colors hover:border-[#F2A33A]"
+              >
+                <span>{person.name}</span>
+                <span className="text-[#F6EFE2]/45">·</span>
+                <span className="text-[#F6EFE2]/75">
+                  {personIdx + 1}/{people.length}
+                </span>
               </Link>
               <button
                 type="button"
                 disabled={personIdx >= people.length - 1}
                 onClick={nextPerson}
-                className="rounded-full border border-[#F6EFE2]/20 bg-[#0E0F22]/70 px-3 py-1 disabled:opacity-30"
+                className="inline-flex h-8 items-center gap-1 rounded-full border border-[#F6EFE2]/18 bg-[#0E0F22]/78 px-3 font-medium backdrop-blur-md transition-colors hover:border-[#F2A33A]/55 disabled:opacity-30"
               >
-                ↓ Next
+                <span>Next</span>
+                <span aria-hidden="true">↓</span>
               </button>
             </div>
 
@@ -270,8 +293,37 @@ export function UniverseScreen() {
               </motion.article>
             </AnimatePresence>
 
-            <p className="muted text-center text-[11px]">
-              Swipe or use arrow keys: ← → memories · ↑ ↓ people
+            {/* Progress dots for current person's memories */}
+            {person.memories.length > 1 && (
+              <div className="flex items-center gap-1.5" aria-label="Memory position">
+                {person.memories.map((m, idx) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-label={`Memory ${idx + 1}: ${m.title}`}
+                    onClick={() => {
+                      setDir(idx > memIdx ? 'left' : 'right')
+                      setMemIdx(idx)
+                    }}
+                    className="h-1.5 rounded-full transition-all"
+                    style={{
+                      width: idx === memIdx ? 22 : 6,
+                      backgroundColor: idx === memIdx ? '#F2A33A' : 'rgba(246,239,226,0.28)',
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+
+            <p className="muted flex flex-wrap items-center justify-center gap-1.5 text-center text-[11px]">
+              <span>Swipe or press</span>
+              <kbd className="rounded border border-[#F6EFE2]/20 bg-[#1B1C3A]/85 px-1.5 py-0.5 font-sans text-[10px] text-[#F6EFE2]/85">←</kbd>
+              <kbd className="rounded border border-[#F6EFE2]/20 bg-[#1B1C3A]/85 px-1.5 py-0.5 font-sans text-[10px] text-[#F6EFE2]/85">→</kbd>
+              <span>memories</span>
+              <span className="text-[#F6EFE2]/35">·</span>
+              <kbd className="rounded border border-[#F6EFE2]/20 bg-[#1B1C3A]/85 px-1.5 py-0.5 font-sans text-[10px] text-[#F6EFE2]/85">↑</kbd>
+              <kbd className="rounded border border-[#F6EFE2]/20 bg-[#1B1C3A]/85 px-1.5 py-0.5 font-sans text-[10px] text-[#F6EFE2]/85">↓</kbd>
+              <span>people</span>
             </p>
           </div>
         )}

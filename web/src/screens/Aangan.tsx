@@ -211,9 +211,6 @@ export function AanganScreen() {
                 </button>
               ))}
             </div>
-            <Link to="/universe" className="btn secondary !min-h-9 !px-3.5 !text-xs inline-flex items-center">
-              ◉ Universe
-            </Link>
             <Link to="/account" className="btn !min-h-9 !px-3.5 !text-xs inline-flex items-center">
               + Invite
             </Link>
@@ -543,7 +540,8 @@ export function AanganScreen() {
         <button
           type="button"
           aria-label={recorder.recording ? 'Stop voice command' : 'Speak a command'}
-          className="fixed bottom-24 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[#F2A33A] text-2xl text-[#0E0F22] shadow-[0_0_28px_rgba(242,163,58,0.5)] md:bottom-6"
+          title="Voice command: say a person's name"
+          className="fixed bottom-24 right-5 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-[#F9BE62] to-[#E69329] text-[#0E0F22] shadow-[0_8px_28px_rgba(242,163,58,0.48)] transition-transform hover:scale-105 active:scale-95 md:bottom-6"
           onClick={() => {
             if (recorder.recording) recorder.stop()
             else {
@@ -552,7 +550,17 @@ export function AanganScreen() {
             }
           }}
         >
-          {recorder.recording ? '■' : '🎤'}
+          {recorder.recording ? (
+            <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" x2="12" y1="19" y2="22" />
+            </svg>
+          )}
         </button>
 
         <Sheet

@@ -174,8 +174,19 @@ export function HomeScreen() {
                   ))}
                 </div>
               ) : (
-                <div className="dark-card text-sm text-[#F6EFE2]/75">
-                  All caught up. When someone speaks a photo into your circle, it will glow right here.
+                <div className="dark-card flex flex-col justify-between gap-3 border-dashed border-[#F6EFE2]/18 sm:flex-row sm:items-center">
+                  <div>
+                    <p className="text-sm font-semibold text-[#F6EFE2]">No unread speaking photos</p>
+                    <p className="muted mt-0.5 text-xs">
+                      When family or friends record a photo for you, it will glow right here.
+                    </p>
+                  </div>
+                  <Link
+                    to="/share-memory"
+                    className="btn secondary !min-h-9 shrink-0 !px-4 !text-xs inline-flex items-center justify-center"
+                  >
+                    + Share one
+                  </Link>
                 </div>
               )}
             </section>
@@ -198,12 +209,19 @@ export function HomeScreen() {
                   ))}
                 </div>
               ) : (
-                <div className="dark-card text-sm text-[#F6EFE2]/75">
-                  No stories are paused at an interval right now. Upload a family photo or{' '}
-                  <Link to="/sample" className="text-[#F2A33A] underline">
-                    hear the sample film
+                <div className="dark-card flex flex-col justify-between gap-3 border-dashed border-[#8E2F2A]/40 sm:flex-row sm:items-center">
+                  <div>
+                    <p className="text-sm font-semibold text-[#F6EFE2]">No stories paused at an interval</p>
+                    <p className="muted mt-0.5 text-xs">
+                      Half-told stories unlock their ending once you spend 60 seconds together on a call.
+                    </p>
+                  </div>
+                  <Link
+                    to="/sample"
+                    className="btn secondary !min-h-9 shrink-0 !px-4 !text-xs inline-flex items-center justify-center"
+                  >
+                    Try sample
                   </Link>
-                  .
                 </div>
               )}
             </section>
