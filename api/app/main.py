@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
 from app.errors import AppError, app_error_handler, error_body, http_error_handler, validation_error_handler
-from app.routes import ask, calls, extra, families, home, identity, memories, photos, stories
+from app.routes import aangan, ask, calls, extra, families, home, identity, memories, photos, stories
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("adhoori")
@@ -82,6 +82,7 @@ async def rate_limit(request: Request, call_next):
 app.include_router(families.router)
 app.include_router(identity.router)
 app.include_router(home.router)
+app.include_router(aangan.router)
 app.include_router(memories.router)
 app.include_router(photos.router)
 app.include_router(stories.router)
