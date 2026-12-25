@@ -11,6 +11,8 @@ services:
       mountPath: /var/data
       sizeGB: 1
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
       - key: MOCK_AI
         value: "false"
       - key: MOCK_CALLS
