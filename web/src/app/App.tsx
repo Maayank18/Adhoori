@@ -13,7 +13,9 @@ import { PersonRoomScreen } from '../screens/PersonRoom'
 import { PhotoScreen } from '../screens/Photo'
 import { SampleScreen } from '../screens/Sample'
 import { ShareMemoryScreen } from '../screens/ShareMemory'
+import { ShareViewScreen } from '../screens/ShareView'
 import { StoryScreen } from '../screens/Story'
+import { UniverseScreen } from '../screens/Universe'
 import { Welcome } from '../screens/Welcome'
 import { useSession } from '../store/session'
 
@@ -39,6 +41,8 @@ export default function App() {
       <Route path="/story/:id/call" element={<CallScreen />} />
       <Route path="/aangan" element={<AanganScreen />} />
       <Route path="/aangan/:memberId" element={<PersonRoomScreen />} />
+      <Route path="/universe" element={<UniverseScreen />} />
+      <Route path="/share/:token" element={<ShareViewScreen />} />
       <Route path="/sample" element={<SampleScreen />} />
       <Route
         path="*"
