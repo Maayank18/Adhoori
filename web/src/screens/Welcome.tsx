@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { LANGUAGES } from '../app/i18n'
+import { AdhooriLogo } from '../components/cinema/AdhooriLogo'
 import { Curtains } from '../components/cinema/Curtains'
 import { FilmFrame } from '../components/cinema/FilmFrame'
 import { LetterboxUploadOverlay } from '../components/cinema/LetterboxUploadOverlay'
@@ -121,13 +122,14 @@ export function Welcome() {
         <main className="screen pb-16 pt-8">
           <header className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-xs uppercase tracking-[0.26em] text-[#F2A33A]">{session.familyName}</p>
-              <h1 className="display text-3xl">Namaste, {session.memberName}</h1>
+              <AdhooriLogo size="sm" />
+              <p className="mt-1 text-xs uppercase tracking-[0.22em] text-[#F2A33A]">{session.familyName}</p>
             </div>
             <Link to="/aangan" className="btn secondary !min-h-10 !px-4 !text-xs">
               Aangan
             </Link>
           </header>
+          <p className="mt-3 text-sm text-[#F6EFE2]/80">Namaste, <strong>{session.memberName}</strong></p>
 
           <label className="ticket-btn mt-5 cursor-pointer">
             {busy ? 'Uploading photo…' : '+ Add a photo'}
@@ -319,9 +321,9 @@ export function Welcome() {
         <Projector active />
         <Curtains visible={trailerScene === 3} open={false} />
 
-        <section className="screen relative z-10 flex min-h-dvh flex-col justify-between pb-10 pt-10">
+        <section className="screen relative z-10 flex min-h-dvh flex-col justify-between pb-10 pt-8">
           <div className="flex items-center justify-between">
-            <span className="text-xs uppercase tracking-[0.28em] text-[#F2A33A]">अधूरी · Adhoori</span>
+            <AdhooriLogo size="md" showTagline />
             {trailerScene > 0 && trailerScene < 3 && (
               <button type="button" className="muted text-xs" onClick={() => setTrailerScene(3)}>
                 Skip
@@ -359,7 +361,9 @@ export function Welcome() {
               </div>
             </motion.div>
 
-            <h1 className="display mt-6 text-5xl leading-tight text-[#F6EFE2]">Adhoori</h1>
+            <h1 className="display mt-6 text-4xl leading-tight text-[#F6EFE2]">
+              Every family story deserves its second half.
+            </h1>
             <p className="muted mx-auto mt-2 max-w-xs text-base">
               The story stops at the interval. The ending waits on a phone call.
             </p>
