@@ -54,17 +54,18 @@ const STARS = Array.from({ length: 68 }, (_, i) => ({
   depth: i % 3 === 0 ? 0.14 : i % 3 === 1 ? 0.08 : 0.04,
 }))
 
-type PlacedNode = MeshNode & { x: number; y: number; cx: number; cy: number; ring: number }
+type PlacedNode = MeshNode & { x: number; y: number; cx: number; cy: number }
 
 function layoutNodes(nodes: MeshNode[]): PlacedNode[] {
   const byCircle: Record<Circle, MeshNode[]> = { family: [], friends: [], others: [] }
   for (const n of nodes) byCircle[n.circle].push(n)
 
   const placed: PlacedNode[] = []
-  const rings: Array<{ circle: Circle; baseRadius: number; startAngle: number; cap: number }> = [
-    { circle: 'family', baseRadius: 158, startAngle: -Math.PI / 2, cap: 8 },
-    { circle: 'friends', baseRadius: 256, startAngle: -Math.PI / 3.4, cap: 12 },
-    { circle: 'others', baseRadius: 342, startAngle: Math.PI / 5, cap: 16 },
+  // Wide elliptical multiverse orbits so landscape screens fill beautifully at ~85-100% scale (never 40%!)
+  const rings: Array<{ circle: Circle; rx: number; ry: number; startAngle: number; cap: number }> = [
+    { circle: 'family', rx: 195, ry: 112, startAngle: -Math.PI / 2, cap: 8 },
+    { circle: 'friends', rx: 330, ry: 162, startAngle: -Math.PI / 3.8, cap: 12 },
+    { circle: 'others', rx: 435, ry: 195, startAngle: Math.PI / 6, cap: 16 },
   ]
 
   for (const cfg of rings) {
@@ -74,14 +75,15 @@ function layoutNodes(nodes: MeshNode[]): PlacedNode[] {
       const tier = Math.floor(idx / cfg.cap)
       const inTier = Math.min(cfg.cap, group.length - tier * cfg.cap)
       const posInTier = idx % cfg.cap
-      const radius = cfg.baseRadius + tier * 96
-      const angle = cfg.startAngle + (posInTier / Math.max(1, inTier)) * Math.PI * 2 + tier * 0.38
-      const x = Math.cos(angle) * radius
-      const y = Math.sin(angle) * radius
-      const curveAngle = angle + (idx % 2 === 0 ? 0.28 : -0.28)
-      const cx = Math.cos(curveAngle) * (radius * 0.56)
-      const cy = Math.sin(curveAngle) * (radius * 0.56)
-      placed.push({ ...node, x, y, cx, cy, ring: radius })
+      const rx = cfg.rx + tier * 96
+      const ry = cfg.ry + tier * 64
+      const angle = cfg.startAngle + (posInTier / Math.max(1, inTier)) * Math.PI * 2 + tier * 0.36
+      const x = Math.cos(angle) * rx
+      const y = Math.sin(angle) * ry
+      const curveAngle = angle + (idx % 2 === 0 ? 0.24 : -0.24)
+      const cx = Math.cos(curveAngle) * (rx * 0.52)
+      const cy = Math.sin(curveAngle) * (ry * 0.52)
+      placed.push({ ...node, x, y, cx, cy })
     })
   }
   return placed
@@ -116,8 +118,9 @@ export function AanganScreen() {
   } | null>(null)
 
   const [pan, setPan] = useState({ x: 0, y: 0 })
-  const [zoom, setZoom] = useState(0.75)
-  const [viewportSize, setViewportSize] = useState({ w: 960, h: 540 })
+  const [zoom, setZoom] = useState(0.95)
+  const [customPos, setCustomPos] = useState<Record<string, { x: number; y: number }>>({})
+  const [viewportSize, setViewportSize] = useState({ w: 1080, h: 560 })
   const didInitialFitRef = useRef(false)
   const canvasBoxRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ active: boolean; sx: number; sy: number; ox: number; oy: number }>({
@@ -127,6 +130,14 @@ export function AanganScreen() {
     ox: 0,
     oy: 0,
   })
+  const nodeDragRef = useRef<{
+    id: string | null
+    sx: number
+    sy: number
+    ox: number
+    oy: number
+    moved: boolean
+  }>({ id: null, sx: 0, sy: 0, ox: 0, oy: 0, moved: false })
   const pinchRef = useRef<{ active: boolean; startDist: number; startZoom: number }>({
     active: false,
     startDist: 0,
@@ -246,7 +257,22 @@ export function AanganScreen() {
   }, [mesh, filter, search])
 
   const glowingNodes = useMemo(() => (mesh ? mesh.nodes.filter((n) => n.glow) : []), [mesh])
-  const positioned = useMemo(() => layoutNodes(filteredNodes), [filteredNodes])
+  const basePositioned = useMemo(() => layoutNodes(filteredNodes), [filteredNodes])
+  const positioned = useMemo<PlacedNode[]>(
+    () =>
+      basePositioned.map((n) => {
+        const override = customPos[n.id]
+        if (!override) return n
+        return {
+          ...n,
+          x: override.x,
+          y: override.y,
+          cx: override.x * 0.52 - override.y * 0.14,
+          cy: override.y * 0.52 + override.x * 0.14,
+        }
+      }),
+    [basePositioned, customPos],
+  )
   const dense = positioned.length > 14
   const hoveredNode = positioned.find((n) => n.id === hoveredId) || null
   const hasPeople = Boolean(mesh && mesh.nodes.length > 0)
@@ -278,21 +304,21 @@ export function AanganScreen() {
         setZoom(1)
         return
       }
-      const padX = 128
-      const padY = 148
-      let minX = -65
-      let maxX = 65
-      let minY = -65
-      let maxY = 65
+      const padX = 110
+      const padY = 96
+      let minX = -70
+      let maxX = 70
+      let minY = -70
+      let maxY = 70
       for (const n of positioned) {
-        minX = Math.min(minX, n.x - 56)
-        maxX = Math.max(maxX, n.x + 56)
-        minY = Math.min(minY, n.y - 68)
-        maxY = Math.max(maxY, n.y + 82)
+        minX = Math.min(minX, n.x - 52)
+        maxX = Math.max(maxX, n.x + 52)
+        minY = Math.min(minY, n.y - 56)
+        maxY = Math.max(maxY, n.y + 72)
       }
       const spanX = maxX - minX + padX
       const spanY = maxY - minY + padY
-      const nextZoom = Math.max(0.32, Math.min(1.08, Math.min(w / spanX, h / spanY)))
+      const nextZoom = Math.max(0.45, Math.min(1.12, Math.min(w / spanX, h / spanY)))
       const midX = (minX + maxX) / 2
       const midY = (minY + maxY) / 2
       setZoom(Number(nextZoom.toFixed(3)))
@@ -338,24 +364,19 @@ export function AanganScreen() {
     return () => window.removeEventListener('keydown', onKey)
   }, [isFullscreen, openingDoor])
 
-  // Cursor-anchored NON-PASSIVE wheel zoom so scrolling on the canvas zooms right toward your cursor cleanly!
+  // Only zoom with Ctrl+wheel (trackpad pinch) — normal wheel scrolls the page effortlessly!
   useEffect(() => {
     const el = canvasBoxRef.current
     if (!el || viewMode !== 'mesh' || !hasPeople) return
     const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
-      const rect = el.getBoundingClientRect()
-      const cursorX = e.clientX - rect.left - rect.width / 2
-      const cursorY = e.clientY - rect.top - rect.height / 2
       const { pan: curPan, zoom: curZoom } = panZoomRef.current
-      const factor = e.deltaY < 0 ? 1.12 : 0.89
-      const nextZoom = Math.max(0.32, Math.min(2.2, curZoom * factor))
+      const factor = e.deltaY < 0 ? 1.1 : 0.91
+      const nextZoom = Math.max(0.45, Math.min(1.9, curZoom * factor))
       const ratio = nextZoom / curZoom
       setZoom(Number(nextZoom.toFixed(3)))
-      setPan({
-        x: cursorX - (cursorX - curPan.x) * ratio,
-        y: cursorY - (cursorY - curPan.y) * ratio,
-      })
+      setPan({ x: curPan.x * ratio, y: curPan.y * ratio })
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -363,7 +384,7 @@ export function AanganScreen() {
 
   const zoomAtCenter = (factor: number) => {
     const { pan: curPan, zoom: curZoom } = panZoomRef.current
-    const nextZoom = Math.max(0.32, Math.min(2.2, curZoom * factor))
+    const nextZoom = Math.max(0.45, Math.min(1.9, curZoom * factor))
     const ratio = nextZoom / curZoom
     setZoom(Number(nextZoom.toFixed(3)))
     setPan({ x: curPan.x * ratio, y: curPan.y * ratio })
@@ -792,10 +813,13 @@ export function AanganScreen() {
                   </button>
                   <button
                     type="button"
-                    aria-label="Fit all portals"
-                    title="Fit all portals"
+                    aria-label="Fit and reset layout"
+                    title="Reset positions & fit all portals"
                     className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-[#F6EFE2] transition-colors hover:bg-[#F2A33A]/20 hover:text-[#F8C268]"
-                    onClick={() => fitToScreen()}
+                    onClick={() => {
+                      setCustomPos({})
+                      window.setTimeout(() => fitToScreen(), 20)
+                    }}
                   >
                     ◎
                   </button>
@@ -806,7 +830,7 @@ export function AanganScreen() {
                   onClick={() => setIsFullscreen((f) => !f)}
                   aria-label={isFullscreen ? 'Exit fullscreen' : 'Open fullscreen multiverse'}
                   title={isFullscreen ? 'Exit fullscreen (Esc)' : 'Explore fullscreen'}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#F2A33A]/45 bg-[#0A0B1B]/90 px-3 text-[11px] font-bold text-[#F8C268] shadow-lg backdrop-blur-md transition-colors hover:bg-[#F2A33A] hover:text-[#0E0F22]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#F2A33A]/55 bg-[#121329]/92 px-3.5 text-[11px] font-bold text-[#F8C268] shadow-lg backdrop-blur-md outline-none transition-colors hover:bg-[#F2A33A] hover:text-[#0E0F22] focus-visible:ring-2 focus-visible:ring-[#F2A33A]"
                 >
                   {isFullscreen ? (
                     <>
@@ -822,26 +846,52 @@ export function AanganScreen() {
                 </button>
               </div>
 
-              {/* Interactive Pan, Cursor-Zoom & Pinch-Zoom Stage */}
+              {/* Hold-Drag-Drop Stage: drag ANY portal freely, OR drag empty space to pan! */}
               <div
-                className="relative h-full w-full cursor-grab select-none touch-none active:cursor-grabbing"
+                className="relative h-full w-full cursor-grab select-none touch-pan-y active:cursor-grabbing"
                 onPointerDown={(e) => {
-                  if ((e.target as HTMLElement).closest('a,button')) return
+                  if ((e.target as HTMLElement).closest('a,button,[data-node]')) return
                   dragRef.current = { active: true, sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y }
                   e.currentTarget.setPointerCapture?.(e.pointerId)
                 }}
                 onPointerMove={(e) => {
+                  if (nodeDragRef.current.id) {
+                    const dx = (e.clientX - nodeDragRef.current.sx) / panZoomRef.current.zoom
+                    const dy = (e.clientY - nodeDragRef.current.sy) / panZoomRef.current.zoom
+                    if (Math.hypot(dx, dy) > 5) nodeDragRef.current.moved = true
+                    const nx = Math.max(-620, Math.min(620, nodeDragRef.current.ox + dx))
+                    const ny = Math.max(-340, Math.min(340, nodeDragRef.current.oy + dy))
+                    const id = nodeDragRef.current.id
+                    setCustomPos((prev) => ({ ...prev, [id]: { x: nx, y: ny } }))
+                    return
+                  }
                   if (!dragRef.current.active) return
-                  setPan({
-                    x: dragRef.current.ox + (e.clientX - dragRef.current.sx),
-                    y: dragRef.current.oy + (e.clientY - dragRef.current.sy),
-                  })
+                  const nextX = Math.max(-540, Math.min(540, dragRef.current.ox + (e.clientX - dragRef.current.sx)))
+                  const nextY = Math.max(-320, Math.min(320, dragRef.current.oy + (e.clientY - dragRef.current.sy)))
+                  setPan({ x: nextX, y: nextY })
                 }}
                 onPointerUp={() => {
                   dragRef.current.active = false
+                  if (nodeDragRef.current.id) {
+                    const wasMoved = nodeDragRef.current.moved
+                    const releasedId = nodeDragRef.current.id
+                    nodeDragRef.current = { id: null, sx: 0, sy: 0, ox: 0, oy: 0, moved: false }
+                    if (!wasMoved) {
+                      const target = positioned.find((n) => n.id === releasedId)
+                      if (target) {
+                        enterDoor({
+                          id: target.id,
+                          name: target.name,
+                          relation: target.relation,
+                          color: CIRCLE_COLOR[target.circle],
+                        })
+                      }
+                    }
+                  }
                 }}
                 onPointerCancel={() => {
                   dragRef.current.active = false
+                  nodeDragRef.current = { id: null, sx: 0, sy: 0, ox: 0, oy: 0, moved: false }
                 }}
                 onTouchStart={(e) => {
                   if (e.touches.length === 2) {
@@ -894,20 +944,11 @@ export function AanganScreen() {
                       </filter>
                     </defs>
 
-                    {/* Outer orbital timelines */}
-                    <g className={reduce ? '' : 'astrolabe-spin'}>
-                      <circle r="158" fill="none" stroke="#F2A33A" strokeOpacity="0.32" strokeWidth="1.2" strokeDasharray="7 11" />
-                      <circle cx="158" cy="0" r="3.5" fill="#F2A33A" filter="url(#mv-glow)" />
-                      <circle cx="-158" cy="0" r="2.5" fill="#F2A33A" />
-                    </g>
-                    <g className={reduce ? '' : 'astrolabe-spin-rev'}>
-                      <circle r="256" fill="none" stroke="#6FD4C5" strokeOpacity="0.28" strokeWidth="1.2" strokeDasharray="5 12" />
-                      <circle cx="0" cy="-256" r="3.2" fill="#6FD4C5" filter="url(#mv-glow)" />
-                    </g>
-                    <g className={reduce ? '' : 'astrolabe-spin'}>
-                      <circle r="342" fill="none" stroke="#C8A9E0" strokeOpacity="0.22" strokeWidth="1.1" strokeDasharray="3 14" />
-                    </g>
-                    <circle r="430" fill="none" stroke="#F6EFE2" strokeOpacity="0.06" strokeWidth="1" strokeDasharray="2 18" />
+                    {/* Elliptical orbital timelines matching the wide landscape stage */}
+                    <ellipse rx="195" ry="112" fill="none" stroke="#F2A33A" strokeOpacity="0.32" strokeWidth="1.25" strokeDasharray="7 11" />
+                    <ellipse rx="330" ry="162" fill="none" stroke="#6FD4C5" strokeOpacity="0.28" strokeWidth="1.2" strokeDasharray="5 12" />
+                    <ellipse rx="435" ry="195" fill="none" stroke="#C8A9E0" strokeOpacity="0.22" strokeWidth="1.1" strokeDasharray="3 14" />
+                    <ellipse rx="520" ry="240" fill="none" stroke="#F6EFE2" strokeOpacity="0.06" strokeWidth="1" strokeDasharray="2 18" />
 
                     {/* Secondary constellation web linking members in the same circle */}
                     {constellationLinks.map((lnk) => (
@@ -970,7 +1011,7 @@ export function AanganScreen() {
                       )}
                       <div className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-4 border-[#F2A33A] bg-gradient-to-br from-[#9D3831] via-[#8E2F2A] to-[#5B1C18] shadow-[0_0_64px_rgba(242,163,58,0.72)]">
                         {mesh.me.avatar ? (
-                          <img src={mesh.me.avatar} alt={mesh.me.name} className="h-full w-full object-cover opacity-90" />
+                          <img src={mesh.me.avatar} alt={mesh.me.name} draggable={false} className="pointer-events-none h-full w-full object-cover opacity-90" />
                         ) : (
                           <span className="display text-4xl text-[#F6EFE2]">{mesh.me.name.charAt(0).toUpperCase()}</span>
                         )}
@@ -981,24 +1022,46 @@ export function AanganScreen() {
                     </p>
                   </div>
 
-                  {/* Swirling Sling-Ring Multiverse Portal Nodes */}
+                  {/* Swirling Sling-Ring Multiverse Portal Nodes — Hold & Drag to reposition, Tap to unveil 35mm film! */}
                   {positioned.map((node) => {
                     const color = node.glow ? '#F2A33A' : CIRCLE_COLOR[node.circle]
                     const isHover = hoveredId === node.id
                     return (
-                      <motion.button
+                      <motion.div
                         key={node.id}
-                        type="button"
-                        whileHover={reduce ? undefined : { scale: 1.14 }}
-                        whileTap={reduce ? undefined : { scale: 0.94 }}
+                        role="button"
+                        tabIndex={0}
+                        data-node="true"
+                        aria-label={`Open ${node.name}’s speaking photos`}
+                        whileHover={reduce ? undefined : { scale: 1.09 }}
                         onMouseEnter={() => setHoveredId(node.id)}
                         onMouseLeave={() => setHoveredId((prev) => (prev === node.id ? null : prev))}
                         onFocus={() => setHoveredId(node.id)}
                         onBlur={() => setHoveredId((prev) => (prev === node.id ? null : prev))}
-                        onClick={() =>
-                          enterDoor({ id: node.id, name: node.name, relation: node.relation, color: CIRCLE_COLOR[node.circle] })
-                        }
-                        className="group absolute -translate-x-1/2 -translate-y-1/2 border-0 bg-transparent p-0 text-center"
+                        onPointerDown={(e) => {
+                          e.stopPropagation()
+                          nodeDragRef.current = {
+                            id: node.id,
+                            sx: e.clientX,
+                            sy: e.clientY,
+                            ox: node.x,
+                            oy: node.y,
+                            moved: false,
+                          }
+                          e.currentTarget.setPointerCapture?.(e.pointerId)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            enterDoor({
+                              id: node.id,
+                              name: node.name,
+                              relation: node.relation,
+                              color: CIRCLE_COLOR[node.circle],
+                            })
+                          }
+                        }}
+                        className="group absolute -translate-x-1/2 -translate-y-1/2 cursor-grab select-none border-0 bg-transparent p-0 text-center outline-none active:cursor-grabbing"
                         style={{ left: `${node.x}px`, top: `${node.y}px` }}
                       >
                         <div className="relative mx-auto flex items-center justify-center">
@@ -1038,7 +1101,8 @@ export function AanganScreen() {
                                 <img
                                   src={node.avatar}
                                   alt={node.name}
-                                  className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-110 ${
+                                  draggable={false}
+                                  className={`pointer-events-none h-full w-full object-cover transition-transform duration-500 group-hover:scale-110 ${
                                     node.glow ? 'opacity-95' : 'opacity-72 saturate-75 group-hover:opacity-95'
                                   }`}
                                 />
@@ -1087,7 +1151,7 @@ export function AanganScreen() {
                         >
                           {node.name}
                         </p>
-                      </motion.button>
+                      </motion.div>
                     )
                   })}
                 </div>
@@ -1096,7 +1160,7 @@ export function AanganScreen() {
               {/* Clean bottom HUD bar — clears the floating voice mic button cleanly! */}
               <div className="pointer-events-none absolute bottom-3 left-4 right-20 z-20 flex flex-wrap items-center justify-between gap-2">
                 <p className="rounded-full border border-[#F6EFE2]/14 bg-[#0A0B1B]/86 px-3 py-1 text-[11px] text-[#F6EFE2]/78 backdrop-blur-md">
-                  Drag to pan · Scroll to zoom · Double-click to fit · Tap any portal to watch in 35mm
+                  Hold &amp; drag any portal or background · Tap to open 35mm film · + / − to zoom
                 </p>
               </div>
             </div>
