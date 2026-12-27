@@ -151,6 +151,11 @@ export function HeirloomsScreen() {
   const selected = items.find((i) => i.id === selectedId) || null
 
   const onPickFile = (f: File) => {
+    if (f.size > 8 * 1024 * 1024) {
+      setError('This document photo is larger than 8 MB. Please pick a smaller image.')
+      return
+    }
+    setError(null)
     setFile(f)
     setPreview((prev) => {
       if (prev) URL.revokeObjectURL(prev)

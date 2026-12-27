@@ -106,7 +106,7 @@ async def create_memory(
     background: BackgroundTasks,
     photo: UploadFile | None = File(default=None),
     photo_id: str | None = Form(default=None),
-    audio: UploadFile = File(...),
+    audio: UploadFile | None = File(default=None),
     title: str = Form(default=""),
     kind: str = Form(default="open"),
     visibility: str = Form(default="private"),
@@ -142,11 +142,16 @@ async def create_memory(
         img_bytes = await photo.read()
         check_image(photo.content_type, len(img_bytes))
         resolved_photo_id = new_id()
+        ct = (photo.content_type or "").split(";", 1)[0].strip().lower()
         ext = "jpg"
-        if photo.content_type == "image/png":
+        if ct in {"image/png", "image/x-png"}:
             ext = "png"
-        elif photo.content_type == "image/webp":
+        elif ct == "image/webp":
             ext = "webp"
+        elif ct == "image/avif":
+            ext = "avif"
+        elif ct in {"image/heic", "image/heif"}:
+            ext = "heic"
         p_path = f"{fid}/photos/{resolved_photo_id}.{ext}"
         storage.save(p_path, img_bytes)
         db.execute(
@@ -158,14 +163,41 @@ async def create_memory(
         if not existing_photo:
             raise AppError("not_found", "Photo not found.", 404)
 
-    audio_bytes = await audio.read()
-    check_audio(len(audio_bytes))
     memory_id = new_id()
-    suffix = "webm"
-    if audio.filename and "." in audio.filename:
-        suffix = audio.filename.rsplit(".", 1)[-1][:8]
-    audio_path = f"{fid}/memories/{memory_id}/voice-{secrets.token_hex(8)}.{suffix}"
-    storage.save(audio_path, audio_bytes)
+    audio_path: str | None = None
+    peaks: list[float] = []
+
+    if audio is None and clean_kind == "adhoori":
+        raise AppError("missing_audio", "Please record your voice to create an Adhoori story.", 400)
+
+    if audio is not None:
+        audio_bytes = await audio.read()
+        check_audio(len(audio_bytes))
+        suffix = "webm"
+        if audio.filename and "." in audio.filename:
+            suffix = audio.filename.rsplit(".", 1)[-1][:8]
+        audio_path = f"{fid}/memories/{memory_id}/voice-{secrets.token_hex(8)}.{suffix}"
+        storage.save(audio_path, audio_bytes)
+
+        # Compute loudness peaks best-effort for waveform rendering.
+        work_dir = settings.data_dir / "work" / f"mem-{memory_id}"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        raw = work_dir / f"source.{suffix}"
+        wav = work_dir / "converted.wav"
+        try:
+            raw.write_bytes(audio_bytes)
+            try:
+                audio_svc.convert_to_wav(raw, wav)
+                if audio_svc.duration_ms(wav) > settings.max_audio_seconds * 1000 + 5000:
+                    raise AppError("audio_too_long", "Please keep recordings under 4 minutes.", 400)
+                peaks = audio_svc.compute_peaks(wav, bars=64)
+            except AppError:
+                raise
+            except Exception:
+                peaks = [0.3] * 64
+        finally:
+            raw.unlink(missing_ok=True)
+            wav.unlink(missing_ok=True)
 
     # Optional spoken consent for future translation/voice cloning.
     consent_path = None
@@ -176,27 +208,6 @@ async def create_memory(
         check_audio(len(c_bytes))
         consent_path = f"{fid}/memories/{memory_id}/consent-{secrets.token_hex(8)}.webm"
         storage.save(consent_path, c_bytes)
-
-    # Compute loudness peaks best-effort for waveform rendering.
-    work_dir = settings.data_dir / "work" / f"mem-{memory_id}"
-    work_dir.mkdir(parents=True, exist_ok=True)
-    raw = work_dir / f"source.{suffix}"
-    wav = work_dir / "converted.wav"
-    peaks: list[float] = []
-    try:
-        raw.write_bytes(audio_bytes)
-        try:
-            audio_svc.convert_to_wav(raw, wav)
-            if audio_svc.duration_ms(wav) > settings.max_audio_seconds * 1000 + 5000:
-                raise AppError("audio_too_long", "Please keep recordings under 4 minutes.", 400)
-            peaks = audio_svc.compute_peaks(wav, bars=64)
-        except AppError:
-            raise
-        except Exception:
-            peaks = [0.3] * 64
-    finally:
-        raw.unlink(missing_ok=True)
-        wav.unlink(missing_ok=True)
 
     story_id = None
     status = "READY"

@@ -67,9 +67,14 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        origins = {self.app_url.rstrip("/")}
-        origins.add("http://localhost:5173")
-        origins.add("http://127.0.0.1:5173")
+        origins = {
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        }
+        for raw in (self.app_url or "").split(","):
+            cleaned = raw.strip().rstrip("/")
+            if cleaned:
+                origins.add(cleaned)
         return sorted(origins)
 
 

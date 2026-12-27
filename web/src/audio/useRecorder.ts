@@ -19,11 +19,20 @@ export function useRecorder() {
   const [error, setError] = useState<string | null>(null)
   const [blob, setBlob] = useState<Blob | null>(null)
   const [url, setUrl] = useState<string | null>(null)
+  const urlRef = useRef<string | null>(null)
   const mediaRef = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const streamRef = useRef<MediaStream | null>(null)
   const raf = useRef<number>(0)
   const audioCtx = useRef<AudioContext | null>(null)
+
+  const setSafeUrl = useCallback((next: string | null) => {
+    if (urlRef.current && urlRef.current !== next) {
+      URL.revokeObjectURL(urlRef.current)
+    }
+    urlRef.current = next
+    setUrl(next)
+  }, [])
 
   const stopMeter = () => {
     cancelAnimationFrame(raf.current)
@@ -31,24 +40,28 @@ export function useRecorder() {
   }
 
   const startMeter = (stream: MediaStream) => {
-    const ctx = new AudioContext()
-    audioCtx.current = ctx
-    const source = ctx.createMediaStreamSource(stream)
-    const analyser = ctx.createAnalyser()
-    analyser.fftSize = 512
-    source.connect(analyser)
-    const data = new Uint8Array(analyser.frequencyBinCount)
-    const tick = () => {
-      analyser.getByteTimeDomainData(data)
-      let sum = 0
-      for (const value of data) {
-        const v = (value - 128) / 128
-        sum += v * v
+    try {
+      const ctx = new AudioContext()
+      audioCtx.current = ctx
+      const source = ctx.createMediaStreamSource(stream)
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 512
+      source.connect(analyser)
+      const data = new Uint8Array(analyser.frequencyBinCount)
+      const tick = () => {
+        analyser.getByteTimeDomainData(data)
+        let sum = 0
+        for (const value of data) {
+          const v = (value - 128) / 128
+          sum += v * v
+        }
+        setLevel(Math.min(1, Math.sqrt(sum / data.length) * 4))
+        raf.current = requestAnimationFrame(tick)
       }
-      setLevel(Math.min(1, Math.sqrt(sum / data.length) * 4))
-      raf.current = requestAnimationFrame(tick)
+      tick()
+    } catch {
+      // Meter is decorative; never block recording if AudioContext fails.
     }
-    tick()
   }
 
   const start = useCallback(async () => {
@@ -63,45 +76,41 @@ export function useRecorder() {
         if (event.data.size) chunks.current.push(event.data)
       }
       recorder.onstop = () => {
-        const next = new Blob(chunks.current, { type: recorder.mimeType || 'audio/webm' })
+        const next = new Blob(chunks.current, { type: recorder.mimeType || mimeType || 'audio/webm' })
         setBlob(next)
-        setUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev)
-          return URL.createObjectURL(next)
-        })
+        setSafeUrl(URL.createObjectURL(next))
         stream.getTracks().forEach((track) => track.stop())
         stopMeter()
         void audioCtx.current?.close()
       }
       mediaRef.current = recorder
-      recorder.start()
+      recorder.start(250)
       startMeter(stream)
       setRecording(true)
     } catch {
       setError('denied')
     }
-  }, [])
+  }, [setSafeUrl])
 
   const stop = useCallback(() => {
-    mediaRef.current?.stop()
+    if (mediaRef.current && mediaRef.current.state === 'recording') {
+      mediaRef.current.stop()
+    }
     setRecording(false)
   }, [])
 
   const reset = useCallback(() => {
     setBlob(null)
-    setUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev)
-      return null
-    })
-  }, [])
+    setSafeUrl(null)
+  }, [setSafeUrl])
 
   useEffect(() => {
     return () => {
       streamRef.current?.getTracks().forEach((track) => track.stop())
       stopMeter()
-      if (url) URL.revokeObjectURL(url)
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current)
     }
-  }, [url])
+  }, [])
 
   return { recording, level, error, blob, url, start, stop, reset }
 }

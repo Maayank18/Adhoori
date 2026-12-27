@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { useRecorder } from '../audio/useRecorder'
 import { LetterboxUploadOverlay } from '../components/cinema/LetterboxUploadOverlay'
@@ -8,6 +8,7 @@ import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { AppShell } from '../components/layout/AppShell'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 function fmtSec(sec: number): string {
   const m = Math.floor(sec / 60)
@@ -17,6 +18,7 @@ function fmtSec(sec: number): string {
 
 export function ShareMemoryScreen() {
   const token = useSession((s) => s.token)
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
   const navigate = useNavigate()
   const reduce = useReducedMotion()
   const recorder = useRecorder()
@@ -43,6 +45,11 @@ export function ShareMemoryScreen() {
   }, [recorder.recording])
 
   const onPickPhoto = (file: File) => {
+    if (file.size > 8 * 1024 * 1024) {
+      setError('This photo is larger than 8 MB. Please pick a smaller image.')
+      return
+    }
+    setError(null)
     setPhoto(file)
     setPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev)
@@ -55,7 +62,26 @@ export function ShareMemoryScreen() {
   }
 
   const submit = async () => {
-    if (!token || !photo || !recorder.blob) return
+    if (isDemo) {
+      setError('You are in Demo Universe. Switch to My World on the Landing page to upload your own speaking photos.')
+      return
+    }
+    if (!token) {
+      setError('Please sign in or create your Aangan first before uploading a memory.')
+      return
+    }
+    if (!photo) {
+      setError('Please choose a photo in Step 1 first.')
+      return
+    }
+    if (!recorder.blob) {
+      setError('Please record your voice in Step 2 first.')
+      return
+    }
+    if (recorder.blob.size === 0) {
+      setError('Your recording was empty — please tap Record again and speak for a second or two.')
+      return
+    }
     if (consent && !consentRecorder.blob) {
       setError('Please record a quick spoken yes for voice cloning, or turn off the toggle.')
       return
@@ -351,11 +377,36 @@ export function ShareMemoryScreen() {
             )}
           </motion.section>
 
+          {isDemo && (
+            <div className="rounded-2xl border border-[#6FD4C5]/40 bg-[#0D2326]/90 px-4 py-3 text-sm text-[#A7EFE4]">
+              You’re exploring <strong>Demo Universe</strong> (read-only).{' '}
+              <Link to="/?landing=1" className="font-bold underline decoration-[#6FD4C5] underline-offset-2 hover:text-[#F6EFE2]">
+                Switch to My World on Landing
+              </Link>{' '}
+              to upload your own speaking photos.
+            </div>
+          )}
+
+          {/* Clear step readiness hint so users never wonder why Submit is waiting */}
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#F6EFE2]/12 bg-[#0E0F22]/70 px-4 py-2.5 text-xs">
+            <span className={photo ? 'font-semibold text-[#96CCA5]' : 'text-[#F6EFE2]/60'}>
+              {photo ? '✓ Photo attached' : '○ Step 1: Choose a photo'}
+            </span>
+            <span className="text-[#F6EFE2]/25">·</span>
+            <span className={recorder.blob && !recorder.recording ? 'font-semibold text-[#96CCA5]' : 'text-[#F6EFE2]/60'}>
+              {recorder.recording
+                ? '● Recording… tap stop when done'
+                : recorder.blob
+                  ? '✓ Voice recorded'
+                  : '○ Step 2: Record your voice'}
+            </span>
+          </div>
+
           {error && <p className="rounded-2xl border border-[#C84A3A]/45 bg-[#2A1720]/85 px-4 py-2.5 text-sm">{error}</p>}
 
           <TicketButton
             busy={busy}
-            disabled={!photo || !recorder.blob || recorder.recording}
+            disabled={isDemo || !photo || !recorder.blob || recorder.recording}
             label="Slip into the Aangan"
             onClick={() => void submit()}
           />

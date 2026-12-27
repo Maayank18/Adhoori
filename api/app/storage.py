@@ -7,7 +7,17 @@ from app.config import get_settings
 from app.errors import AppError
 
 
-ALLOWED_IMAGE = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
+ALLOWED_IMAGE = {
+    "image/jpeg",
+    "image/jpg",
+    "image/pjpeg",
+    "image/png",
+    "image/x-png",
+    "image/webp",
+    "image/avif",
+    "image/heic",
+    "image/heif",
+}
 ALLOWED_AUDIO_PREFIX = ("audio/", "video/webm", "application/octet-stream")
 
 
@@ -135,8 +145,9 @@ def check_image(content_type: str | None, size: int) -> None:
         raise AppError("invalid_file", "The photo is empty.")
     if size > settings.max_photo_mb * 1024 * 1024:
         raise AppError("too_large", f"Photo must be under {settings.max_photo_mb} MB.", 413)
-    if content_type and content_type not in ALLOWED_IMAGE and content_type != "application/octet-stream":
-        raise AppError("invalid_file", "Please upload a JPEG, PNG or WebP photo.")
+    ct = (content_type or "").split(";", 1)[0].strip().lower()
+    if ct and ct not in ALLOWED_IMAGE and ct != "application/octet-stream":
+        raise AppError("invalid_file", "Please upload a JPEG, PNG, WebP, or HEIC photo.")
 
 
 def check_audio(size: int) -> None:
