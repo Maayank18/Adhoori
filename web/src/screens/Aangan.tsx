@@ -94,7 +94,7 @@ export function AanganScreen() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<'all' | Circle>('all')
   const [viewMode, setViewMode] = useState<'mesh' | 'list'>('mesh')
-  const [openingDoor, setOpeningDoor] = useState<{ id: string; name: string; color: string } | null>(null)
+  const [openingDoor, setOpeningDoor] = useState<{ id: string; name: string; color: string; preview?: boolean } | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
 
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -200,8 +200,9 @@ export function AanganScreen() {
         onDone={() => {
           if (openingDoor) {
             const target = openingDoor.id
+            const isPreview = Boolean(openingDoor.preview)
             setOpeningDoor(null)
-            navigate(`/aangan/${target}`)
+            if (!isPreview) navigate(`/aangan/${target}`)
           }
         }}
       />
@@ -347,16 +348,61 @@ export function AanganScreen() {
           {mesh && mesh.nodes.length === 0 && (
             <motion.div
               style={reduce ? undefined : { scale: canvasScale }}
-              className="relative flex min-h-[540px] w-full flex-col items-center justify-center overflow-hidden rounded-[32px] border border-[#F2A33A]/28 px-5 py-12 text-center shadow-[0_32px_90px_rgba(0,0,0,0.65)] md:min-h-[600px]"
+              className="relative flex min-h-[500px] w-full flex-col items-center justify-center overflow-hidden rounded-[32px] border border-[#F2A33A]/28 px-5 py-8 text-center shadow-[0_32px_90px_rgba(0,0,0,0.65)] md:min-h-[520px]"
             >
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0"
                 style={{
                   background:
-                    'radial-gradient(circle at 50% 40%, rgba(242,163,58,0.2) 0%, rgba(44,31,82,0.55) 28%, rgba(14,15,34,0.96) 66%, #060711 100%)',
+                    'radial-gradient(circle at 50% 42%, rgba(242,163,58,0.24) 0%, rgba(74,40,94,0.42) 26%, rgba(16,17,38,0.96) 64%, #060711 100%)',
                 }}
               />
+
+              {/* Subtle architectural haveli arch silhouettes framing left & right edges */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 1200 600"
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.14]"
+              >
+                <path
+                  d="M 0 600 L 0 0 L 210 0 L 210 210 Q 170 290 130 350 Q 90 420 90 600 Z"
+                  fill="none"
+                  stroke="#F2A33A"
+                  strokeWidth="1.2"
+                />
+                <path
+                  d="M 1200 600 L 1200 0 L 990 0 L 990 210 Q 1030 290 1070 350 Q 1110 420 1110 600 Z"
+                  fill="none"
+                  stroke="#F2A33A"
+                  strokeWidth="1.2"
+                />
+                <line x1="160" y1="600" x2="1040" y2="600" stroke="#F2A33A" strokeWidth="1" strokeOpacity="0.4" />
+              </svg>
+
+              {/* Soft warm courtyard floor reflection glow */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-32"
+                style={{
+                  background: 'radial-gradient(ellipse 55% 80% at 50% 100%, rgba(242,163,58,0.16) 0%, transparent 72%)',
+                }}
+              />
+
+              {/* Decorative wide astronomical rings filling the night sky gracefully */}
+              <svg
+                aria-hidden="true"
+                viewBox="-500 -260 1000 520"
+                className="pointer-events-none absolute inset-0 h-full w-full opacity-45"
+              >
+                <ellipse cx="0" cy="-20" rx="330" ry="185" fill="none" stroke="#F2A33A" strokeOpacity="0.16" strokeWidth="1" strokeDasharray="3 10" />
+                <ellipse cx="0" cy="-20" rx="430" ry="230" fill="none" stroke="#C8A9E0" strokeOpacity="0.11" strokeWidth="1" strokeDasharray="2 14" />
+                <circle cx="-310" cy="-55" r="2.5" fill="#F2A33A" fillOpacity="0.65" />
+                <circle cx="318" cy="24" r="2.5" fill="#6FA980" fillOpacity="0.65" />
+                <circle cx="255" cy="-120" r="2" fill="#C8A9E0" fillOpacity="0.6" />
+                <circle cx="-250" cy="110" r="2" fill="#F6EFE2" fillOpacity="0.5" />
+              </svg>
 
               {/* Scroll-parallax twinkling starfield */}
               <motion.div
@@ -443,7 +489,7 @@ export function AanganScreen() {
                   Share your code <strong className="font-mono text-[#F8C268]">{joinCode?.formatted_code || 'in Account'}</strong> so family and friends appear around you as glowing doorways holding speaking photos.
                 </p>
                 {/* Fixed crisp single-line button layout */}
-                <div className="mt-6 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                   <TicketButton
                     label="Invite someone dear"
                     className="whitespace-nowrap sm:w-auto sm:px-8"
@@ -455,6 +501,23 @@ export function AanganScreen() {
                   >
                     Share a speaking photo
                   </Link>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpeningDoor({
+                        id: 'preview',
+                        name: mesh.me.name || 'Nani',
+                        color: '#F2A33A',
+                        preview: true,
+                      })
+                    }
+                    className="inline-flex h-[54px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#F2A33A]/40 bg-[#F2A33A]/10 px-5 text-xs font-bold uppercase tracking-[0.14em] text-[#F8C268] backdrop-blur transition-colors hover:bg-[#F2A33A]/20"
+                  >
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5" aria-hidden="true">
+                      <path d="M7 5.5v13l11-6.5-11-6.5Z" />
+                    </svg>
+                    Preview door animation
+                  </button>
                 </div>
               </div>
             </motion.div>
