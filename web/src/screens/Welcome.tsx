@@ -43,9 +43,12 @@ export function Welcome() {
   const isSignedIn = Boolean(token)
   const homePath = lastView === 'aangan' ? '/aangan' : '/home'
 
-  const [mode, setMode] = useState<'landing' | 'setup' | 'pair'>('landing')
+  const [mode, setMode] = useState<'landing' | 'setup' | 'join' | 'pair'>('landing')
   const [setupStep, setSetupStep] = useState<1 | 2 | 3>(1)
   const [pairCodeInput, setPairCodeInput] = useState('')
+  const [joinCodeInput, setJoinCodeInput] = useState('')
+  const [joinRelation, setJoinRelation] = useState('')
+  const [joinCircle, setJoinCircle] = useState<'family' | 'friends' | 'others'>('family')
   const [trailerScene, setTrailerScene] = useState<0 | 1 | 2 | 3>(0)
   const [splitPct, setSplitPct] = useState(52)
   const [demoTime, setDemoTime] = useState(0)
@@ -234,6 +237,175 @@ export function Welcome() {
     } finally {
       setBusy(false)
     }
+  }
+
+  const joinByCode = async () => {
+    const clean = joinCodeInput.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+    if (clean.length !== 6 || !memberName.trim()) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await api<{
+        access_token: string
+        family: { name: string }
+        member: { id: string; name: string; language: string }
+      }>('/families/join', {
+        body: {
+          code: clean,
+          member_name: memberName.trim(),
+          relation: joinRelation.trim() || joinCircle,
+          circle: joinCircle,
+          language,
+          device_label: 'Joined device',
+        },
+      })
+      setSession({
+        token: res.access_token,
+        familyName: res.family.name,
+        memberId: res.member.id,
+        memberName: res.member.name,
+        language: res.member.language,
+      })
+      navigate('/aangan', { replace: true })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not join this Aangan.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Join an existing Aangan with its unique 6-character code (gives own identity & doorway!)
+  if (mode === 'join') {
+    const cleanCode = joinCodeInput.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6)
+    const formattedCode = cleanCode.length > 3 ? `${cleanCode.slice(0, 3)}-${cleanCode.slice(3)}` : cleanCode
+    return (
+      <FilmFrame>
+        <main className="screen flex min-h-dvh flex-col justify-between py-8">
+          <button
+            type="button"
+            className="muted self-start text-sm hover:text-[#F6EFE2]"
+            onClick={() => {
+              setError(null)
+              setMode('landing')
+            }}
+          >
+            ← Back
+          </button>
+          <form
+            className="my-auto grid gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void joinByCode()
+            }}
+          >
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-[#F6B95E]">Join a living Aangan</p>
+              <h1 className="display mt-2 text-3xl md:text-4xl">Enter your Aangan code</h1>
+              <p className="muted mt-1.5 text-sm">
+                You’ll get your own glowing doorway, voice notes, and privacy settings inside the same courtyard.
+              </p>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#F6EFE2]/65">
+                Aangan code
+              </label>
+              <input
+                autoFocus
+                maxLength={7}
+                placeholder="K7M-4P9"
+                className="field-dark mt-1.5 py-3.5 text-center text-2xl font-bold uppercase tracking-[0.28em]"
+                value={formattedCode}
+                onChange={(e) =>
+                  setJoinCodeInput(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6))
+                }
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#F6EFE2]/65">
+                  Your name
+                </label>
+                <input
+                  className="field-dark mt-1.5"
+                  placeholder="e.g. Nani, Aarav"
+                  value={memberName}
+                  onChange={(e) => setMemberName(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#F6EFE2]/65">
+                  Relation (optional)
+                </label>
+                <input
+                  className="field-dark mt-1.5"
+                  placeholder="e.g. Grandmother, Friend"
+                  value={joinRelation}
+                  onChange={(e) => setJoinRelation(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#F6EFE2]/65">
+                  Circle
+                </label>
+                <div className="mt-1.5 flex gap-2">
+                  {(['family', 'friends', 'others'] as const).map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setJoinCircle(c)}
+                      className="flex-1 rounded-full py-2 text-xs font-bold capitalize transition-colors"
+                      style={{
+                        backgroundColor: joinCircle === c ? '#F2A33A' : 'rgba(246,239,226,0.1)',
+                        color: joinCircle === c ? '#0E0F22' : '#F6EFE2',
+                      }}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#F6EFE2]/65">
+                  Your language
+                </label>
+                <select
+                  className="field-dark mt-1.5"
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                >
+                  {LANGUAGES.map((item) => (
+                    <option key={item.code} value={item.code} className="bg-[#0E0F22] text-[#F6EFE2]">
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {error && <p className="rounded-xl bg-[#8E2F2A]/30 px-3 py-2 text-sm text-[#F6EFE2]">{error}</p>}
+
+            <TicketButton
+              type="submit"
+              busy={busy}
+              disabled={cleanCode.length !== 6 || !memberName.trim()}
+              label="Join this Aangan"
+              className="mt-2"
+            />
+          </form>
+          <p className="muted text-center text-xs">
+            Already in this Aangan on another phone?{' '}
+            <button type="button" className="text-[#F6B95E] underline" onClick={() => setMode('pair')}>
+              Pair your device instead
+            </button>
+          </p>
+        </main>
+      </FilmFrame>
+    )
   }
 
   // Return on a second device with a one-time 6-digit pairing code
@@ -525,17 +697,23 @@ export function Welcome() {
               <>
                 <button
                   type="button"
-                  onClick={() => setMode('pair')}
-                  className="inline-flex h-9 items-center rounded-full border border-[#F6EFE2]/20 px-4 text-[13px] font-semibold text-[#F6EFE2] transition-colors hover:border-[#F2A33A]/60"
+                  onClick={() => {
+                    setError(null)
+                    setMode('join')
+                  }}
+                  className="inline-flex h-9 items-center rounded-full border border-[#F2A33A]/45 bg-[#F2A33A]/10 px-4 text-[13px] font-semibold text-[#F6B95E] transition-colors hover:bg-[#F2A33A]/20"
                 >
-                  Pair device
+                  Join Aangan
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMode('setup')}
+                  onClick={() => {
+                    setError(null)
+                    setMode('setup')
+                  }}
                   className="inline-flex h-9 items-center rounded-full bg-gradient-to-b from-[#F9BE62] to-[#E69329] px-5 text-[13px] font-bold text-[#0E0F22] shadow-[0_4px_18px_rgba(242,163,58,0.32)] transition-transform hover:scale-[1.02]"
                 >
-                  Open Aangan
+                  Create Aangan
                 </button>
               </>
             )}
@@ -647,20 +825,31 @@ export function Welcome() {
                 {lastView === 'aangan' ? 'Open Home →' : 'Explore Aangan →'}
               </Link>
             ) : (
-              <button
-                type="button"
-                onClick={scrollToHowItWorks}
-                className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 font-medium text-[#F6EFE2]/70 transition-colors hover:text-[#F6B95E]"
-              >
-                <span>How it works</span>
-                <motion.span
-                  aria-hidden="true"
-                  animate={reduce ? undefined : { y: [0, 3, 0] }}
-                  transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null)
+                    setMode('join')
+                  }}
+                  className="border-0 bg-transparent p-0 font-semibold text-[#F6B95E] transition-colors hover:text-[#F9C674]"
                 >
-                  ↓
-                </motion.span>
-              </button>
+                  Join Aangan with code
+                </button>
+                <span aria-hidden="true" className="text-[#F6EFE2]/22">
+                  •
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null)
+                    setMode('pair')
+                  }}
+                  className="border-0 bg-transparent p-0 font-medium text-[#F6EFE2]/65 transition-colors hover:text-[#F6EFE2]"
+                >
+                  Pair device
+                </button>
+              </>
             )}
           </div>
         </motion.div>

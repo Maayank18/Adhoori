@@ -262,6 +262,12 @@ class Database:
                       created_at text not null,
                       primary key (reply_id, language)
                     );
+                    create table if not exists family_join_codes (
+                      family_id text primary key,
+                      code text not null unique,
+                      created_at text not null,
+                      rotated_at text
+                    );
                     """
                 )
                 conn.commit()

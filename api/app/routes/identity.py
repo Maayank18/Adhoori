@@ -11,11 +11,26 @@ from app.auth import require_member
 from app.config import get_settings
 from app.db import get_db, new_id, utcnow
 from app.errors import AppError
+from app.routes.families import (
+    ensure_join_code,
+    format_join_code,
+    generate_unique_join_code,
+    normalize_join_code,
+)
 from app.security import hash_token, new_token
 
 router = APIRouter()
 
 VALID_CIRCLES = {"family", "friends", "others"}
+
+
+class FamilyJoinRequest(BaseModel):
+    code: str = Field(min_length=4, max_length=16)
+    member_name: str = Field(min_length=1, max_length=80)
+    relation: str = Field(default="family", max_length=60)
+    language: str = "hi-IN"
+    circle: str = "family"
+    device_label: str = Field(default="Joined device", max_length=80)
 
 
 class PairRequest(BaseModel):
@@ -95,6 +110,113 @@ def create_pair_code(auth: dict = Depends(require_member)):
         (new_id(), member["id"], hash_token(code), expires, utcnow()),
     )
     return {"code": code, "expires_at": expires, "ttl_minutes": 15}
+
+
+@router.get("/families/join-code")
+def get_join_code(auth: dict = Depends(require_member)):
+    family = auth["family"]
+    code = ensure_join_code(family["id"])
+    formatted = format_join_code(code)
+    app_url = get_settings().app_url.rstrip("/")
+    msg = f"Join {family['name']} on Adhoori! Open {app_url}, tap 'Join Aangan', and enter code: {formatted}"
+    return {
+        "family_name": family["name"],
+        "code": code,
+        "formatted_code": formatted,
+        "whatsapp_url": f"https://wa.me/?text={quote(msg)}",
+    }
+
+
+@router.post("/families/join-code/rotate")
+def rotate_join_code(auth: dict = Depends(require_member)):
+    family = auth["family"]
+    db = get_db()
+    new_code = generate_unique_join_code()
+    now = utcnow()
+    existing = db.one("select family_id from family_join_codes where family_id = ?", (family["id"],))
+    if existing:
+        db.execute(
+            "update family_join_codes set code = ?, rotated_at = ? where family_id = ?",
+            (new_code, now, family["id"]),
+        )
+    else:
+        db.execute(
+            "insert into family_join_codes (family_id, code, created_at, rotated_at) values (?, ?, ?, ?)",
+            (family["id"], new_code, now, now),
+        )
+    formatted = format_join_code(new_code)
+    app_url = get_settings().app_url.rstrip("/")
+    msg = f"Join {family['name']} on Adhoori! Open {app_url}, tap 'Join Aangan', and enter code: {formatted}"
+    return {
+        "family_name": family["name"],
+        "code": new_code,
+        "formatted_code": formatted,
+        "whatsapp_url": f"https://wa.me/?text={quote(msg)}",
+    }
+
+
+@router.post("/families/join")
+def join_family_by_code(body: FamilyJoinRequest):
+    clean_code = normalize_join_code(body.code)
+    if len(clean_code) != 6:
+        raise AppError("invalid_code", "Please enter the 6-character Aangan code (e.g. K7M-4P9).", 400)
+    db = get_db()
+    row = db.one("select family_id from family_join_codes where code = ?", (clean_code,))
+    if not row:
+        raise AppError("invalid_code", "No Aangan matches that code. Double-check or ask for the latest code.", 404)
+    family = db.one("select id, name from families where id = ?", (row["family_id"],))
+    if not family:
+        raise AppError("not_found", "This Aangan no longer exists.", 404)
+
+    circle = _normalize_circle(body.circle)
+    relation_label = body.relation.strip() or circle
+    name = body.member_name.strip()
+    if not name:
+        raise AppError("missing_name", "Please enter your name.", 400)
+
+    now = utcnow()
+    member_id = new_id()
+    token = new_token()
+    session_id = new_id()
+
+    existing_members = db.query("select id, name from members where family_id = ?", (family["id"],))
+    db.execute(
+        "insert into members (id, family_id, name, relation, language, created_at) values (?, ?, ?, ?, ?, ?)",
+        (member_id, family["id"], name, relation_label, body.language, now),
+    )
+    db.execute(
+        """
+        insert into member_sessions (id, family_id, member_id, token_hash, device_label, created_at)
+        values (?, ?, ?, ?, ?, ?)
+        """,
+        (session_id, family["id"], member_id, hash_token(token), body.device_label.strip() or "Joined device", now),
+    )
+
+    for other in existing_members:
+        _upsert_edge(family["id"], other["id"], member_id, circle, relation_label)
+        _upsert_edge(family["id"], member_id, other["id"], circle, "")
+        _notify(
+            family["id"],
+            other["id"],
+            "member_joined",
+            f"{name} joined your Aangan",
+            f"A new glowing door just appeared in {family['name']}.",
+            f"/aangan/{member_id}",
+            actor_id=member_id,
+        )
+
+    return {
+        "access_token": token,
+        "session_id": session_id,
+        "family": {"id": family["id"], "name": family["name"]},
+        "member": {
+            "id": member_id,
+            "name": name,
+            "relation": relation_label,
+            "language": body.language,
+        },
+        "join_code": format_join_code(clean_code),
+    }
 
 
 @router.post("/auth/pair")
