@@ -7,6 +7,7 @@ from app.config import get_settings
 from app.db import dumps, get_db, loads, new_id, utcnow
 from app.errors import AppError
 from app.security import public_media_url
+from app.services import sarvam
 from app.services.pipeline import process_story
 from app.services.sarvam import speak_narration, translate_text
 from app.storage import check_audio, get_storage
@@ -172,6 +173,8 @@ async def save_consent(
     path = None
     if granted and file is None:
         raise AppError("consent_audio_required", "Please record your spoken permission before choosing Yes.", 400)
+    prism_consent = None
+    effective_granted = bool(granted)
     if file is not None:
         data = await file.read()
         check_audio(len(data))
@@ -180,13 +183,38 @@ async def save_consent(
             suffix = file.filename.rsplit(".", 1)[-1][:8]
         path = f"{story['family_id']}/{story['id']}/consent-{secrets.token_hex(8)}.{suffix}"
         get_storage().save(path, data)
+        # Sarvam Prism spoken consent double-check (safety net: never overrides explicit refusal).
+        if effective_granted:
+            work_dir = get_settings().data_dir / "work" / f"consent-{story['id']}"
+            work_dir.mkdir(parents=True, exist_ok=True)
+            tmp_audio = work_dir / f"clip.{suffix}"
+            try:
+                tmp_audio.write_bytes(data)
+                teller = get_db().one("select language from members where id = ?", (story["teller_id"],))
+                stt = sarvam.transcribe_wav(
+                    tmp_audio,
+                    language=(teller or {}).get("language") or "hi-IN",
+                    mode="codemix",
+                    family_id=story["family_id"],
+                )
+                prism_consent = sarvam.classify_spoken_consent(stt.get("transcript") or "", family_id=story["family_id"])
+                if prism_consent.get("decision") == "refused" and float(prism_consent.get("confidence") or 0) >= 0.75:
+                    effective_granted = False
+            except Exception:
+                prism_consent = None
+            finally:
+                tmp_audio.unlink(missing_ok=True)
     elif granted:
         raise AppError("consent_audio_required", "Please record your spoken permission before choosing Yes.", 400)
     get_db().execute(
         "insert into consents (id, member_id, story_id, granted, audio_path, created_at) values (?, ?, ?, ?, ?, ?)",
-        (new_id(), story["teller_id"], story["id"], 1 if granted else 0, path, utcnow()),
+        (new_id(), story["teller_id"], story["id"], 1 if effective_granted else 0, path, utcnow()),
     )
-    return {"ok": True, "granted": granted}
+    if prism_consent:
+        pipeline = loads(story.get("pipeline_json"), {}) or {}
+        pipeline["consent_prism"] = prism_consent
+        get_db().execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story["id"]))
+    return {"ok": True, "granted": effective_granted, "consent_check": prism_consent}
 
 
 @router.post("/ask/{token}/answer")

@@ -20,6 +20,8 @@ SARVAM_KINDS = {
     "tts",
     "voice_create",
     "voice_clone",
+    "prism",
+    "doc_ai",
 }
 
 
@@ -149,6 +151,14 @@ def check_and_record(kind: str, units: int = 1, family_id: str | None = None) ->
             used = _sum_calls(day, {"llm_cut", "llm_cmd"}, scope="global")
             if used >= settings.max_daily_llm_calls:
                 raise AppError("quota_exceeded", "Daily Sarvam 105B call limit reached.", 429)
+        elif kind == "prism":
+            used = _sum_calls(day, {"prism"}, scope="global")
+            if used >= settings.max_daily_prism_calls:
+                raise AppError("quota_exceeded", "Daily Sarvam Prism limit reached.", 429)
+        elif kind == "doc_ai":
+            used = _sum_calls(day, {"doc_ai"}, scope="global")
+            if used >= settings.max_daily_doc_ai_scans:
+                raise AppError("quota_exceeded", "Daily Document AI scan limit reached.", 429)
         elif kind == "livekit_token":
             used = _sum_calls(day, {"livekit_token"}, scope="global")
             if used >= settings.max_daily_livekit_tokens:
@@ -167,11 +177,15 @@ def today_usage() -> dict:
         sarvam_calls = _sum_calls(day, SARVAM_KINDS, scope="global")
         llm_calls = _sum_calls(day, {"llm_cut", "llm_cmd"}, scope="global")
         voice_creates = _sum_calls(day, {"voice_create"}, scope="global")
+        prism_calls = _sum_calls(day, {"prism"}, scope="global")
+        doc_ai_scans = _sum_calls(day, {"doc_ai"}, scope="global")
         livekit_tokens = _sum_calls(day, {"livekit_token"}, scope="global")
         return {
             "day_utc": day,
             "sarvam_calls": {"used": sarvam_calls, "limit": settings.max_daily_sarvam_calls},
             "llm_calls": {"used": llm_calls, "limit": settings.max_daily_llm_calls},
+            "prism_calls": {"used": prism_calls, "limit": settings.max_daily_prism_calls},
+            "doc_ai_scans": {"used": doc_ai_scans, "limit": settings.max_daily_doc_ai_scans},
             "voice_creates": {"used": voice_creates, "limit": settings.max_daily_clone_creations},
             "voice_clone_chars": {"used": _sum_units(day, "voice_clone"), "limit": settings.max_daily_clone_chars},
             "translate_chars": {"used": _sum_units(day, "translate"), "limit": settings.max_daily_translate_chars},

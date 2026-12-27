@@ -384,3 +384,271 @@ def _narrator_for(language: str) -> str:
         "mr-IN": "soham_mr_narration",
     }
     return mapping.get(language, "roopa_hi_narration")
+
+
+# ---------------------------------------------------------------------------
+# Sarvam Prism (Decisions API: noul / choice / score)
+# ---------------------------------------------------------------------------
+
+def _as_dict(obj: Any) -> dict[str, Any]:
+    if obj is None:
+        return {}
+    if isinstance(obj, dict):
+        return obj
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump()
+    return dict(getattr(obj, "__dict__", {}) or {})
+
+
+def evaluate_story_safety(transcript: str, family_id: str | None = None) -> dict[str, Any]:
+    """Evaluate sensitivity, emotional tone, and suspense strength using Sarvam Prism."""
+    text = (transcript or "").strip()
+    if not text:
+        return {"sensitive": False, "tone": "nostalgic", "tone_confidence": 0.0, "suspense_score": 2, "provider": "heuristic"}
+    settings = get_settings()
+    if settings.mock_ai:
+        from app.services.cliffhanger import looks_sensitive
+
+        sens = looks_sensitive(text)
+        return {
+            "sensitive": sens,
+            "sensitivity_prob": 0.91 if sens else 0.08,
+            "tone": "sensitive" if sens else "nostalgic",
+            "tone_confidence": 0.88,
+            "suspense_score": 1 if sens else 4,
+            "provider": "sarvam-prism-mock",
+        }
+    check_and_record("prism", units=1, family_id=family_id)
+    client = _client()
+    response = client.decisions.create(
+        model="sarvam-prism",
+        state=text[:12000],
+        questions={
+            "sensitive": {
+                "type": "noul",
+                "instructions": (
+                    "Does this family story involve death, bereavement, grief, serious illness, "
+                    "hospitalization, abuse, or violence where pausing on a cliffhanger would be insensitive?"
+                ),
+            },
+            "tone": {
+                "type": "choice",
+                "instructions": "What is the primary emotional tone of this family story?",
+                "criteria": {
+                    "lighthearted": "Warm, funny, playful, or cheerful memory.",
+                    "nostalgic": "Fond, reflective memory from the past.",
+                    "emotional": "Deeply heartfelt or moving personal moment.",
+                    "sensitive": "Painful, tragic, illness, death, or violence.",
+                },
+            },
+            "suspense_strength": {
+                "type": "score",
+                "instructions": "How strongly does this story build curiosity toward an ending?",
+                "criteria": ["flat", "mild", "curious", "gripping", "unforgettable"],
+            },
+        },
+    )
+    answers = getattr(response, "answers", None) or {}
+    sens_ans = _as_dict(answers.get("sensitive"))
+    tone_ans = _as_dict(answers.get("tone"))
+    score_ans = _as_dict(answers.get("suspense_strength"))
+
+    noul_val = sens_ans.get("noul")
+    if isinstance(noul_val, dict):
+        prob_yes = float(noul_val.get("yes", noul_val.get("probability", 0.0)) or 0.0)
+        is_sens = prob_yes >= 0.55
+    else:
+        prob_yes = float(noul_val or 0.0) if isinstance(noul_val, (int, float)) else 0.0
+        is_sens = bool(noul_val) if isinstance(noul_val, bool) else prob_yes >= 0.55
+
+    raw_score = score_ans.get("score")
+    suspense_score = int(raw_score) if isinstance(raw_score, (int, float)) else 2
+    return {
+        "sensitive": is_sens,
+        "sensitivity_prob": round(prob_yes, 3),
+        "tone": str(tone_ans.get("choice") or "nostalgic"),
+        "tone_confidence": round(float(tone_ans.get("confidence") or 0.0), 3),
+        "suspense_score": suspense_score,
+        "provider": "sarvam-prism",
+    }
+
+
+def classify_spoken_consent(transcript: str, family_id: str | None = None) -> dict[str, Any]:
+    """Classify an elder's spoken consent reply (haan / nahi / unclear) with Sarvam Prism."""
+    text = (transcript or "").strip()
+    if not text:
+        return {"decision": "unclear", "confidence": 0.0, "provider": "heuristic"}
+    settings = get_settings()
+    if settings.mock_ai:
+        low = text.lower()
+        if any(w in low for w in ("no", "nahi", "nahin", "mat", "नहीं", "வேண்டாம்", "இல்லை")):
+            return {"decision": "refused", "confidence": 0.94, "provider": "sarvam-prism-mock"}
+        if any(w in low for w in ("yes", "haan", "ha", "okay", "हाँ", "हां", "சரி", "ஆம்")):
+            return {"decision": "granted", "confidence": 0.95, "provider": "sarvam-prism-mock"}
+        return {"decision": "unclear", "confidence": 0.5, "provider": "sarvam-prism-mock"}
+    check_and_record("prism", units=1, family_id=family_id)
+    client = _client()
+    response = client.decisions.create(
+        model="sarvam-prism",
+        state=text[:2000],
+        questions={
+            "decision": {
+                "type": "choice",
+                "instructions": (
+                    "The speaker was asked: 'May we translate your story into another language in your voice?' "
+                    "Classify their spoken reply."
+                ),
+                "criteria": {
+                    "granted": "Clearly says yes / agrees (e.g. haan, yes, theek hai, sari, aam).",
+                    "refused": "Clearly says no / declines (e.g. nahi, no, mat karo, illai, vendaam).",
+                    "unclear": "Ambiguous, unrelated, or not audible enough to tell.",
+                },
+            }
+        },
+    )
+    ans = _as_dict((getattr(response, "answers", None) or {}).get("decision"))
+    return {
+        "decision": str(ans.get("choice") or "unclear"),
+        "confidence": round(float(ans.get("confidence") or 0.0), 3),
+        "provider": "sarvam-prism",
+    }
+
+
+def classify_heirloom(text: str, family_id: str | None = None) -> dict[str, Any]:
+    """Classify an heirloom scan's document kind and emotional tone via Sarvam Prism."""
+    clean = (text or "").strip()
+    if not clean:
+        return {"doc_kind": "letter", "tone": "nostalgic", "confidence": 0.0, "provider": "heuristic"}
+    settings = get_settings()
+    if settings.mock_ai:
+        low = clean.lower()
+        kind = "wedding_card" if ("शुभ विवाह" in clean or "wedding" in low or "विवाह" in clean) else "letter"
+        return {
+            "doc_kind": kind,
+            "tone": "celebratory" if kind == "wedding_card" else "nostalgic",
+            "confidence": 0.91,
+            "provider": "sarvam-prism-mock",
+        }
+    check_and_record("prism", units=1, family_id=family_id)
+    client = _client()
+    response = client.decisions.create(
+        model="sarvam-prism",
+        state=clean[:12000],
+        questions={
+            "doc_kind": {
+                "type": "choice",
+                "instructions": "What kind of family heirloom document is this?",
+                "criteria": {
+                    "letter": "Personal handwritten or typed family letter.",
+                    "wedding_card": "Wedding invitation card or ceremony program.",
+                    "album_page": "Photo album caption, date note, or scrapbook page.",
+                    "postcard": "Short postcard or greeting card.",
+                    "other": "Another historical family document.",
+                },
+            },
+            "tone": {
+                "type": "choice",
+                "instructions": "What is the emotional tone of this heirloom text?",
+                "criteria": {
+                    "celebratory": "Joyful event, wedding, festival, or milestone.",
+                    "blessing": "Warm blessings, prayers, or family wishes.",
+                    "nostalgic": "Memories, news from home, or affectionate reflections.",
+                    "gentle": "Tender, somber, or delicate family matter.",
+                },
+            },
+        },
+    )
+    answers = getattr(response, "answers", None) or {}
+    dk = _as_dict(answers.get("doc_kind"))
+    tn = _as_dict(answers.get("tone"))
+    return {
+        "doc_kind": str(dk.get("choice") or "letter"),
+        "tone": str(tn.get("choice") or "nostalgic"),
+        "confidence": round(float(dk.get("confidence") or 0.0), 3),
+        "provider": "sarvam-prism",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Document AI / Sarvam Vision (doc_ai.parse — letters, wedding cards, albums)
+# ---------------------------------------------------------------------------
+
+def _collect_doc_ai_text(results: Any) -> str:
+    """Safely extract readable markdown/text from DocAiGetResultsResponse_Digitise."""
+    chunks: list[str] = []
+    documents = getattr(results, "documents", None) or []
+    for doc in documents:
+        pages = getattr(doc, "pages", None) or []
+        for page in pages:
+            pdata = _as_dict(page)
+            for key in ("markdown", "md", "text", "content", "html"):
+                val = pdata.get(key)
+                if isinstance(val, str) and val.strip():
+                    chunks.append(val.strip())
+                    break
+            else:
+                blocks = pdata.get("blocks") or []
+                b_texts = []
+                for blk in blocks:
+                    bd = _as_dict(blk)
+                    t = bd.get("text") or bd.get("content") or ""
+                    if isinstance(t, str) and t.strip():
+                        b_texts.append(t.strip())
+                if b_texts:
+                    chunks.append("\n".join(b_texts))
+    return "\n\n".join(chunks).strip()
+
+
+def extract_document_text(
+    path: Path,
+    language: str = "hi-IN",
+    family_id: str | None = None,
+    poll_timeout_s: float = 90.0,
+) -> dict[str, Any]:
+    """Digitise an old letter, wedding card, postcard, or album note via Sarvam Vision (Document AI)."""
+    import time
+
+    settings = get_settings()
+    if settings.mock_ai:
+        sample_text = (
+            "॥ श्री गणेशाय नमः ॥\n"
+            "शुभ विवाह निमंत्रण\n\n"
+            "प्रिय परिवारजन,\n"
+            "आप सभी को बड़े हर्ष के साथ सूचित किया जाता है कि हमारी सुपुत्री के शुभ विवाह के अवसर पर "
+            "आप सपरिवार पधारकर वर-वधू को आशीर्वाद प्रदान करें।\n\n"
+            "— सस्नेह, शर्मा परिवार (1978)"
+        )
+        return {"job_id": "docai-mock-job", "text": sample_text, "provider": "sarvam-doc-ai-mock"}
+
+    check_and_record("doc_ai", units=1, family_id=family_id)
+    client = _client()
+    raw_bytes = path.read_bytes()
+    content_type_header = "image/png" if path.suffix.lower() == ".png" else "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
+    job = client.doc_ai.parse(
+        file=[(path.name, raw_bytes, content_type_header)],
+        language=language,
+        output_format="md",
+        content_type="mixed",
+        auto_orient=True,
+    )
+    job_id = job.job_id
+
+    deadline = time.monotonic() + poll_timeout_s
+    last_status = str(getattr(job, "status", "") or "").lower()
+    while time.monotonic() < deadline:
+        st = client.doc_ai.get_status(job_id=job_id)
+        last_status = str(getattr(st, "status", "") or "").lower()
+        if last_status in {"completed", "complete", "succeeded", "success", "done"}:
+            break
+        if last_status in {"failed", "error", "cancelled", "canceled"}:
+            err = getattr(st, "error", None)
+            raise AppError("doc_ai_failed", f"Document scan failed: {err or last_status}", 502)
+        time.sleep(2.0)
+    else:
+        raise AppError("doc_ai_timeout", f"Document scan is still processing ({last_status}). Please retry.", 504)
+
+    results = client.doc_ai.get_results(job_id=job_id, format="md")
+    text = _collect_doc_ai_text(results)
+    if not text:
+        raise AppError("doc_ai_empty", "Could not read clear text from this image. Try brighter lighting or a closer crop.", 422)
+    return {"job_id": job_id, "text": text, "provider": "sarvam-doc-ai"}

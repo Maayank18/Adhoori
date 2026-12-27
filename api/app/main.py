@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
 from app.errors import AppError, app_error_handler, error_body, http_error_handler, validation_error_handler
-from app.routes import aangan, ask, calls, extra, families, home, identity, memories, photos, stories, universe
+from app.routes import aangan, ask, calls, extra, families, heirlooms, home, identity, memories, photos, stories, universe
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("adhoori")
@@ -42,9 +42,9 @@ _EXPENSIVE_HITS: dict[str, deque] = defaultdict(deque)
 def _is_expensive_path(path: str, method: str) -> bool:
     if method != "POST":
         return False
-    if path in {"/transcribe", "/voice-command", "/families/join", "/auth/pair"}:
+    if path in {"/transcribe", "/voice-command", "/families/join", "/auth/pair", "/heirlooms"}:
         return True
-    if path.endswith(("/answer", "/retry", "/question-voice", "/cut", "/call", "/translate")):
+    if path.endswith(("/answer", "/retry", "/question-voice", "/cut", "/call", "/translate", "/read-aloud")):
         return True
     return False
 
@@ -84,6 +84,7 @@ app.include_router(identity.router)
 app.include_router(home.router)
 app.include_router(aangan.router)
 app.include_router(memories.router)
+app.include_router(heirlooms.router)
 app.include_router(universe.router)
 app.include_router(photos.router)
 app.include_router(stories.router)

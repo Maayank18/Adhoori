@@ -9,14 +9,18 @@ SENTENCE_SPLIT = re.compile(r"(?<=[।.!?؟])\s+")
 GRIEF_MARKERS = (
     "death",
     "died",
+    "passed away",
     "funeral",
     "illness",
+    "hospital",
     "cancer",
     "violence",
     "accident",
     "मौत",
     "मृत्यु",
     "बीमार",
+    "अस्पताल",
+    "मरीज़",
     "இறந்து",
     "மரணம்",
 )

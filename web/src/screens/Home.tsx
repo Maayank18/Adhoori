@@ -552,7 +552,22 @@ export function HomeScreen() {
               )}
             </section>
 
-            {/* Separate, clear Invite Card */}
+            {/* Separate, clear Heirloom & Invite Cards */}
+            <section className="rounded-2xl border border-[#F6EFE2]/12 bg-[#161730]/85 p-5">
+              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#F6B95E]">
+                Heirloom Vault · Document AI
+              </p>
+              <p className="mt-1.5 text-sm leading-relaxed text-[#F6EFE2]/74">
+                Scan old handwritten letters, wedding cards, or album notes and listen aloud in any language.
+              </p>
+              <Link
+                to="/heirlooms"
+                className="mt-3.5 inline-flex h-10 w-full items-center justify-center rounded-full border border-[#F6EFE2]/22 bg-[#0E0F22]/70 text-xs font-bold text-[#F6EFE2] transition-colors hover:border-[#F2A33A]"
+              >
+                Open Heirloom Archive →
+              </Link>
+            </section>
+
             <section className="rounded-2xl border border-[#F2A33A]/25 bg-gradient-to-br from-[#231D3F]/90 to-[#14152B]/90 p-5">
               <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#F6B95E]">
                 Grow your circle

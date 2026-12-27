@@ -279,6 +279,24 @@ class Database:
                       created_at text not null,
                       primary key (memory_id, language)
                     );
+                    create table if not exists heirlooms (
+                      id text primary key,
+                      family_id text not null,
+                      author_id text not null,
+                      photo_path text not null,
+                      title text not null default '',
+                      doc_kind text not null default 'letter',
+                      source_language text not null default 'hi-IN',
+                      year_label text not null default '',
+                      status text not null default 'PROCESSING',
+                      job_id text,
+                      extracted_text text,
+                      translations_json text not null default '{}',
+                      narrations_json text not null default '{}',
+                      prism_json text not null default '{}',
+                      error text,
+                      created_at text not null
+                    );
                     """
                 )
                 conn.commit()

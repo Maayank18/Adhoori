@@ -5,6 +5,7 @@ import { AccountScreen } from '../screens/Account'
 import { AanganScreen } from '../screens/Aangan'
 import { AskScreen } from '../screens/Ask'
 import { CallScreen } from '../screens/Call'
+import { HeirloomsScreen } from '../screens/Heirlooms'
 import { HomeScreen } from '../screens/Home'
 import { InviteScreen } from '../screens/Invite'
 import { MemoryScreen } from '../screens/Memory'
@@ -42,6 +43,7 @@ export default function App() {
       <Route path="/aangan" element={<AanganScreen />} />
       <Route path="/aangan/:memberId" element={<PersonRoomScreen />} />
       <Route path="/universe" element={<UniverseScreen />} />
+      <Route path="/heirlooms" element={<HeirloomsScreen />} />
       <Route path="/share/:token" element={<ShareViewScreen />} />
       <Route path="/sample" element={<SampleScreen />} />
       <Route

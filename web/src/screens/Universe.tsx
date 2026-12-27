@@ -159,8 +159,8 @@ export function UniverseScreen() {
               <Link to="/share-memory" className="btn inline-flex items-center justify-center">
                 Share a speaking photo
               </Link>
-              <Link to="/sample" className="btn secondary inline-flex items-center justify-center">
-                Hear sample film
+              <Link to="/heirlooms" className="btn secondary inline-flex items-center justify-center">
+                Scan old letters
               </Link>
             </div>
             <div className="film-sprockets mt-6 opacity-45" />
@@ -324,6 +324,10 @@ export function UniverseScreen() {
               <kbd className="rounded border border-[#F6EFE2]/20 bg-[#1B1C3A]/85 px-1.5 py-0.5 font-sans text-[10px] text-[#F6EFE2]/85">↑</kbd>
               <kbd className="rounded border border-[#F6EFE2]/20 bg-[#1B1C3A]/85 px-1.5 py-0.5 font-sans text-[10px] text-[#F6EFE2]/85">↓</kbd>
               <span>people</span>
+              <span className="text-[#F6EFE2]/35">·</span>
+              <Link to="/heirlooms" className="font-semibold text-[#F6B95E] hover:underline">
+                Heirloom letters →
+              </Link>
             </p>
           </div>
         )}

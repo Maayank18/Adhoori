@@ -138,6 +138,14 @@ def _run(story: dict) -> None:
         decision = sarvam.choose_cut(sentences, family_id=family_id)
         if looks_sensitive(transcript["transcript"]):
             decision.suspense = False
+        # Sarvam Prism second-opinion safety & emotional tone evaluation (best-effort, never breaks pipeline).
+        try:
+            prism = sarvam.evaluate_story_safety(transcript["transcript"], family_id=family_id)
+            pipeline["prism"] = prism
+            if prism.get("sensitive"):
+                decision.suspense = False
+        except Exception as exc:  # noqa: BLE001
+            log.warning("sarvam prism safety check skipped for story %s: %s", story_id, exc)
         cut_ms = validate_cut(decision, sentences, duration)
         suspense = bool(decision.suspense) and cut_ms is not None
         if decision.suspense and cut_ms is None:

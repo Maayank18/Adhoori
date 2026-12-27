@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     max_daily_translate_chars: int = 20000
     max_daily_tts_chars: int = 5000
     max_daily_llm_calls: int = 40
+    max_daily_prism_calls: int = 80
+    max_daily_doc_ai_scans: int = 15
     max_daily_livekit_tokens: int = 60
 
     @property
