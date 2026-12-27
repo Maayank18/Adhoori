@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
+import { LANGUAGES } from '../app/i18n'
 import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { VoiceThread, type ThreadReply } from '../components/cinema/VoiceThread'
 import { AppShell } from '../components/layout/AppShell'
 import { useSession } from '../store/session'
+
+type MemoryTranslation = {
+  language: string
+  text: string
+  audio_url: string | null
+  peaks: number[]
+  cloned: boolean
+  note?: string | null
+}
 
 type MemoryData = {
   id: string
@@ -15,24 +25,36 @@ type MemoryData = {
   visibility: string
   circles: string[]
   is_author: boolean
-  author: { id: string; name: string; relation: string } | null
+  author: { id: string; name: string; relation: string; language?: string } | null
   photo_url: string | null
   audio_url: string | null
   peaks: number[]
+  language: string
   cloned: boolean
   transcript: string | null
   transcript_original: string | null
+  translations?: MemoryTranslation[]
+  can_translate_in_voice?: boolean
   heard: boolean
   story: { id: string; status: string; follow_up: string | null } | null
+}
+
+function langLabel(code: string | undefined): string {
+  if (!code) return 'Original'
+  return LANGUAGES.find((l) => l.code === code)?.label || code
 }
 
 export function MemoryScreen() {
   const { id } = useParams()
   const token = useSession((s) => s.token)
+  const myLang = useSession((s) => s.language) || 'hi-IN'
   const navigate = useNavigate()
 
   const [memory, setMemory] = useState<MemoryData | null>(null)
   const [replies, setReplies] = useState<ThreadReply[]>([])
+  const [activeLang, setActiveLang] = useState<string>('original')
+  const [trBusy, setTrBusy] = useState(false)
+  const [trError, setTrError] = useState<string | null>(null)
   const [shareInfo, setShareInfo] = useState<{ share_url: string; whatsapp_url: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -58,6 +80,70 @@ export function MemoryScreen() {
     load()
   }, [token, navigate, load])
 
+  const cachedMap = useMemo(() => {
+    const map: Record<string, MemoryTranslation> = {}
+    for (const t of memory?.translations || []) {
+      map[t.language] = t
+    }
+    return map
+  }, [memory?.translations])
+
+  const activeTranslation = activeLang !== 'original' ? cachedMap[activeLang] || null : null
+  const playSrc = activeTranslation?.audio_url || memory?.audio_url || ''
+  const playPeaks = activeTranslation?.audio_url ? activeTranslation.peaks : memory?.peaks || []
+  const displayTranscript =
+    activeLang === 'original'
+      ? memory?.transcript_original || memory?.transcript
+      : activeTranslation?.text || null
+
+  const selectLanguage = async (target: string) => {
+    setTrError(null)
+    if (!memory || !token || target === 'original' || target === memory.language) {
+      setActiveLang('original')
+      return
+    }
+    // Cached hit -> instant zero-cost switch!
+    if (cachedMap[target]) {
+      setActiveLang(target)
+      return
+    }
+    setTrBusy(true)
+    try {
+      const res = await api<MemoryTranslation & { skipped?: boolean }>(`/memories/${memory.id}/translate`, {
+        token,
+        body: { language: target, mode: memory.can_translate_in_voice ? 'voice' : 'text' },
+      })
+      if (res.skipped) {
+        setActiveLang('original')
+        return
+      }
+      const next: MemoryTranslation = {
+        language: res.language,
+        text: res.text,
+        audio_url: res.audio_url,
+        peaks: res.peaks || [],
+        cloned: Boolean(res.cloned),
+        note: res.note,
+      }
+      setMemory((prev) =>
+        prev
+          ? {
+              ...prev,
+              translations: [
+                ...(prev.translations || []).filter((t) => t.language !== next.language),
+                next,
+              ],
+            }
+          : prev,
+      )
+      setActiveLang(next.language)
+    } catch (err) {
+      setTrError(err instanceof Error ? err.message : 'Could not translate this memory right now.')
+    } finally {
+      setTrBusy(false)
+    }
+  }
+
   const markHeard = () => {
     if (!id || !token || !memory || memory.heard) return
     void api(`/memories/${id}/heard`, { token, method: 'POST' }).catch(() => undefined)
@@ -72,7 +158,9 @@ export function MemoryScreen() {
       })
       setShareInfo(res)
       if (navigator.share) {
-        void navigator.share({ title: memory?.title || 'A speaking photo on Adhoori', url: res.share_url }).catch(() => undefined)
+        void navigator
+          .share({ title: memory?.title || 'A speaking photo on Adhoori', url: res.share_url })
+          .catch(() => undefined)
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Share links are not available yet.')
@@ -86,10 +174,14 @@ export function MemoryScreen() {
     navigate('/home')
   }
 
+  const sameAsMyLang = Boolean(
+    memory && memory.language.split('-')[0].toLowerCase() === myLang.split('-')[0].toLowerCase(),
+  )
+
   return (
     <AppShell>
       {error && !memory && (
-        <div className="dark-card mx-auto max-w-lg text-center">
+        <div className="mx-auto max-w-lg rounded-3xl border border-[#F6EFE2]/12 bg-[#161730]/88 p-6 text-center">
           <p>{error}</p>
           <Link to="/home" className="btn secondary mt-4 inline-flex">
             Back to Home
@@ -100,41 +192,138 @@ export function MemoryScreen() {
       {!memory && !error && <p className="muted mt-10 text-center">Opening speaking photo…</p>}
 
       {memory && (
-        <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-12">
+        <div className="mx-auto grid max-w-5xl items-start gap-6 md:grid-cols-12">
           <div className="md:col-span-7">
             {memory.photo_url && (
               <div className="overflow-hidden rounded-3xl border border-[#F2A33A]/30 bg-[#0E0F22] shadow-2xl">
                 <img
                   src={memory.photo_url}
                   alt={memory.title || 'Speaking photo'}
-                  className={`max-h-[420px] w-full object-cover ${
+                  className={`max-h-[440px] w-full object-cover ${
                     memory.kind === 'adhoori' && memory.status !== 'COMPLETE' ? 'sepia' : ''
                   }`}
                 />
               </div>
             )}
 
-            <div className="mt-4 flex flex-wrap items-start justify-between gap-2">
+            <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#F2A33A]">
+                <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#F6B95E]">
                   {memory.author?.name || 'Family'} · {memory.visibility}
                 </p>
-                <h1 className="display mt-1 text-3xl">{memory.title || 'A speaking photo'}</h1>
+                <h1 className="display mt-1 text-3xl text-[#F6EFE2]">{memory.title || 'A speaking photo'}</h1>
               </div>
               <span className="translated-label">
-                {memory.cloned ? `Translated, in ${memory.author?.name}’s voice` : 'Original voice'}
+                {activeTranslation?.cloned
+                  ? `Translated · ${memory.author?.name}’s voice`
+                  : activeTranslation
+                    ? `Translated text · Original voice`
+                    : `Original · ${langLabel(memory.language)}`}
               </span>
             </div>
 
-            {memory.audio_url && (
+            {/* Multilingual Listening Bar (cached once per language, zero AI waste!) */}
+            <div className="mt-4 rounded-2xl border border-[#F6EFE2]/12 bg-[#161730]/85 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={trBusy}
+                    onClick={() => void selectLanguage('original')}
+                    className="rounded-full px-3 py-1 text-xs font-bold transition-colors"
+                    style={{
+                      backgroundColor: activeLang === 'original' ? '#F2A33A' : 'rgba(246,239,226,0.08)',
+                      color: activeLang === 'original' ? '#0E0F22' : 'rgba(246,239,226,0.82)',
+                    }}
+                  >
+                    Original ({langLabel(memory.language).split(' ')[0]})
+                  </button>
+
+                  {!sameAsMyLang && (
+                    <button
+                      type="button"
+                      disabled={trBusy}
+                      onClick={() => void selectLanguage(myLang)}
+                      className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition-colors"
+                      style={{
+                        borderColor: activeLang === myLang ? '#F2A33A' : 'rgba(242,163,58,0.45)',
+                        backgroundColor: activeLang === myLang ? '#F2A33A' : 'rgba(242,163,58,0.12)',
+                        color: activeLang === myLang ? '#0E0F22' : '#F6B95E',
+                      }}
+                    >
+                      {cachedMap[myLang] && <span className="h-1.5 w-1.5 rounded-full bg-[#6FA980]" />}
+                      <span>{langLabel(myLang).split(' ')[0]}</span>
+                    </button>
+                  )}
+
+                  {(memory.translations || [])
+                    .filter((t) => t.language !== myLang && t.language !== memory.language)
+                    .map((t) => (
+                      <button
+                        key={t.language}
+                        type="button"
+                        disabled={trBusy}
+                        onClick={() => void selectLanguage(t.language)}
+                        className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
+                        style={{
+                          backgroundColor: activeLang === t.language ? '#F2A33A' : 'rgba(246,239,226,0.08)',
+                          color: activeLang === t.language ? '#0E0F22' : 'rgba(246,239,226,0.82)',
+                        }}
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#6FA980]" />
+                        {langLabel(t.language).split(' ')[0]}
+                      </button>
+                    ))}
+                </div>
+
+                <select
+                  aria-label="Choose listening language"
+                  disabled={trBusy}
+                  value={activeLang === 'original' ? '' : activeLang}
+                  onChange={(e) => {
+                    if (e.target.value) void selectLanguage(e.target.value)
+                  }}
+                  className="field-dark !w-auto !rounded-full !py-1 !pl-3 !pr-7 !text-xs"
+                >
+                  <option value="" className="bg-[#0E0F22]">
+                    {trBusy ? 'Translating…' : 'Switch language…'}
+                  </option>
+                  {LANGUAGES.filter((l) => l.code !== memory.language).map((l) => (
+                    <option key={l.code} value={l.code} className="bg-[#0E0F22]">
+                      {l.label} {cachedMap[l.code] ? '✓' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {trError && <p className="mt-2 text-xs text-[#F09A88]">{trError}</p>}
+              {activeTranslation?.note && (
+                <p className="mt-2 text-[11px] text-[#F6EFE2]/60">{activeTranslation.note}</p>
+              )}
+              <p className="mt-1.5 text-[10px] text-[#F6EFE2]/48">
+                {memory.can_translate_in_voice
+                  ? 'Hear this memory in your language in the speaker’s consented voice. Each language is cached once for free replay.'
+                  : 'Listen to the original voice or switch languages to read the translation (voice cloning requires speaker permission).'}
+              </p>
+            </div>
+
+            {playSrc && (
               <div className="mt-4">
                 <ReelPlayer
-                  src={memory.audio_url}
-                  peaks={memory.peaks}
+                  src={playSrc}
+                  peaks={playPeaks}
                   onPlayingChange={(playing) => {
                     if (playing) markHeard()
                   }}
                 />
+              </div>
+            )}
+
+            {displayTranscript && (
+              <div className="mt-3 rounded-2xl border border-[#F6EFE2]/10 bg-[#0E0F22]/65 px-4 py-3 text-sm leading-relaxed text-[#F6EFE2]/88">
+                <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.2em] text-[#F6B95E]/80">
+                  {activeLang === 'original' ? 'Transcript' : `${langLabel(activeLang)} translation`}
+                </p>
+                {displayTranscript}
               </div>
             )}
 
@@ -158,15 +347,15 @@ export function MemoryScreen() {
                 </Link>
               )}
               {memory.is_author && (
-                <button type="button" className="btn ghost !min-h-10 !px-4 !text-xs !text-[#C8644A]" onClick={() => void remove()}>
+                <button type="button" className="btn ghost !min-h-10 !px-4 !text-xs !text-[#F09A88]" onClick={() => void remove()}>
                   Delete
                 </button>
               )}
             </div>
 
             {shareInfo && (
-              <div className="dark-card mt-4">
-                <p className="text-xs font-bold uppercase tracking-widest text-[#F2A33A]">Expiring share link</p>
+              <div className="mt-4 rounded-2xl border border-[#F2A33A]/30 bg-[#161730]/88 p-4">
+                <p className="text-xs font-bold uppercase tracking-widest text-[#F6B95E]">Expiring share link</p>
                 <p className="mt-1 break-all text-xs text-[#F6EFE2]/80">{shareInfo.share_url}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <a className="btn tulsi !min-h-9 !px-3 !text-xs inline-flex items-center" href={shareInfo.whatsapp_url} target="_blank" rel="noreferrer">
@@ -183,7 +372,7 @@ export function MemoryScreen() {
                     Copy
                   </button>
                 </div>
-                {note && <p className="mt-2 text-xs text-[#5E8C6A]">{note}</p>}
+                {note && <p className="mt-2 text-xs text-[#96CCA5]">{note}</p>}
               </div>
             )}
           </div>

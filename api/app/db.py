@@ -268,6 +268,17 @@ class Database:
                       created_at text not null,
                       rotated_at text
                     );
+                    create table if not exists memory_translations (
+                      memory_id text not null,
+                      language text not null,
+                      translated_text text not null,
+                      audio_path text,
+                      peaks_json text not null default '[]',
+                      cloned integer not null default 0,
+                      note text,
+                      created_at text not null,
+                      primary key (memory_id, language)
+                    );
                     """
                 )
                 conn.commit()

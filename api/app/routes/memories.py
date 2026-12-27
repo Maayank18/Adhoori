@@ -315,6 +315,24 @@ def get_memory(memory_id: str, auth: dict = Depends(require_member)):
                 "audio": audio_map,
             }
 
+    tr_rows = db.query(
+        "select language, translated_text, audio_path, peaks_json, cloned, note from memory_translations where memory_id = ?",
+        (memory_id,),
+    )
+    translations = [
+        {
+            "language": tr["language"],
+            "text": tr["translated_text"],
+            "audio_url": public_media_url(tr["audio_path"]) if tr.get("audio_path") else None,
+            "peaks": loads(tr["peaks_json"], []) or [],
+            "cloned": bool(tr.get("cloned")),
+            "note": tr.get("note"),
+        }
+        for tr in tr_rows
+    ]
+    author_has_voice_id = bool(author and db.one("select voice_id from members where id = ? and voice_id is not null and voice_id != ''", (author["id"],)))
+    has_consent = bool(pipeline.get("consent_granted") or (author and _member_has_voice_consent(author["id"])))
+
     return {
         "id": memory["id"],
         "title": memory["title"],
@@ -331,10 +349,189 @@ def get_memory(memory_id: str, auth: dict = Depends(require_member)):
         "cloned": bool(memory.get("cloned")),
         "transcript": memory.get("transcript_translated") or memory.get("transcript_original"),
         "transcript_original": memory.get("transcript_original"),
+        "translations": translations,
+        "can_translate_in_voice": bool(has_consent and (author_has_voice_id or pipeline.get("consent_granted"))),
         "heard": bool(heard and heard.get("heard_at")),
         "story": linked_story,
         "created_at": memory["created_at"],
     }
+
+
+@router.post("/memories/{memory_id}/translate")
+def translate_memory(memory_id: str, body: ReplyTranslateRequest | None = None, auth: dict = Depends(require_member)):
+    """On-demand, permanently cached multi-language translation for a speaking photo.
+
+    Cost-optimized:
+    - Same base language -> original audio directly (zero API calls).
+    - Cached in memory_translations -> instant replay (zero API calls).
+    - Transcript cached on memories.transcript_original -> 2nd/3rd languages skip STT.
+    - Reuses member's saved voice_id; only clones with active recorded consent.
+    - For locked Adhoori stories, translates only the permitted Part 1 audio (never leaks Part 2).
+    """
+    db = get_db()
+    storage = get_storage()
+    settings = get_settings()
+    family = auth["family"]
+    me = auth["member"]
+
+    memory = _memory_or_403(memory_id, me["id"], family["id"])
+    pipeline = loads(memory.get("pipeline_json"), {}) or {}
+    src_lang = memory.get("language") or "hi-IN"
+    target_lang = (body.language if body and body.language else me["language"]) or "hi-IN"
+    want_voice = (body.mode if body else "voice") != "text"
+
+    # Determine the safe audio source path (respecting Part 2 privacy lock for Adhoori memories).
+    source_audio_path = pipeline.get("audio_path")
+    if memory.get("kind") == "adhoori" and memory.get("story_id"):
+        story = db.one("select * from stories where id = ?", (memory["story_id"],))
+        if story and story["status"] != "COMPLETE":
+            p1 = db.one(
+                "select path from audio where story_id = ? and kind = 'part1_original' order by created_at desc limit 1",
+                (story["id"],),
+            )
+            if p1 and p1.get("path"):
+                source_audio_path = p1["path"]
+
+    if not source_audio_path:
+        raise AppError("missing_audio", "Audio is not ready for this memory yet.", 404)
+
+    # Zero-cost fast path 1: same language.
+    if _base_lang(src_lang) == _base_lang(target_lang):
+        return {
+            "skipped": True,
+            "reason": "same_language",
+            "language": src_lang,
+            "text": memory.get("transcript_original"),
+            "audio_url": public_media_url(source_audio_path),
+            "peaks": pipeline.get("peaks") or [],
+            "cloned": False,
+        }
+
+    # Zero-cost fast path 2: cached translation.
+    cached = db.one(
+        "select language, translated_text, audio_path, peaks_json, cloned, note from memory_translations where memory_id = ? and language = ?",
+        (memory_id, target_lang),
+    )
+    if cached and (not want_voice or cached.get("audio_path") or cached.get("note")):
+        return {
+            "language": cached["language"],
+            "text": cached["translated_text"],
+            "audio_url": public_media_url(cached["audio_path"]) if cached.get("audio_path") else None,
+            "peaks": loads(cached["peaks_json"], []) or [],
+            "cloned": bool(cached.get("cloned")),
+            "note": cached.get("note"),
+            "cached": True,
+        }
+
+    with named_lock(f"mem-tr:{memory_id}:{target_lang}") as acquired:
+        if not acquired:
+            raise AppError("busy", "Translation is already running. Please wait a moment.", 409)
+
+        work_dir = settings.data_dir / "work" / f"mem-tr-{memory_id}-{target_lang}"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        raw_path = work_dir / "source.audio"
+        wav_path = work_dir / "source.wav"
+        clip_path = work_dir / "clone_clip.wav"
+        out_wav = work_dir / "translated.wav"
+        try:
+            member_names = [m["name"] for m in db.query("select name from members where family_id = ?", (family["id"],))]
+
+            # Step 1: transcribe once and store on memories.transcript_original
+            transcript = (memory.get("transcript_original") or "").strip()
+            if not transcript:
+                raw_path.write_bytes(storage.read(source_audio_path))
+                try:
+                    audio_svc.convert_to_wav(raw_path, wav_path)
+                    stt_input = wav_path
+                except Exception:
+                    stt_input = raw_path
+                stt = sarvam.transcribe_wav(
+                    stt_input,
+                    language=src_lang,
+                    mode="codemix",
+                    keyterms=member_names,
+                    family_id=family["id"],
+                )
+                transcript = (stt.get("transcript") or "").strip()
+                if not transcript:
+                    raise AppError("empty_transcript", "Could not hear clear speech in this memory.", 422)
+                db.execute("update memories set transcript_original = ? where id = ?", (transcript, memory_id))
+
+            # Step 2: translate text once, preserving family names
+            translated_text = sarvam.translate_text(
+                transcript,
+                source=src_lang,
+                target=target_lang,
+                names=member_names,
+                family_id=family["id"],
+            ).strip()
+
+            # Step 3: optionally clone voice ONLY with active recorded consent
+            audio_path = None
+            peaks: list[float] = []
+            cloned = False
+            note: str | None = None
+
+            if want_voice:
+                author = db.one("select id, name, voice_id from members where id = ?", (memory["author_id"],))
+                has_consent = bool(pipeline.get("consent_granted") or _member_has_voice_consent(memory["author_id"]))
+                voice_id = author.get("voice_id") if author else None
+                if not has_consent:
+                    note = "Original voice kept (speaker did not grant voice-cloning permission). Showing translated text."
+                else:
+                    if not voice_id:
+                        try:
+                            if not wav_path.exists():
+                                raw_path.write_bytes(storage.read(source_audio_path))
+                                audio_svc.convert_to_wav(raw_path, wav_path)
+                            audio_svc.select_best_clone_clip(wav_path, clip_path)
+                            voice_id = sarvam.create_voice(
+                                clip_path,
+                                name=f"{(author or {}).get('name', 'Member')}-{memory['author_id'][:6]}",
+                                language=src_lang,
+                                family_id=family["id"],
+                            )
+                            db.execute("update members set voice_id = ? where id = ?", (voice_id, memory["author_id"]))
+                        except Exception:
+                            voice_id = None
+                    if voice_id:
+                        try:
+                            sarvam.clone_speech(voice_id, translated_text, target_lang, out_wav, family_id=family["id"])
+                            audio_path = f"{family['id']}/memories/{memory_id}/tr-{target_lang}-{secrets.token_hex(4)}.wav"
+                            storage.save(audio_path, out_wav.read_bytes())
+                            try:
+                                peaks = audio_svc.compute_peaks(out_wav, bars=64)
+                            except Exception:
+                                peaks = [0.3] * 64
+                            cloned = True
+                        except Exception:
+                            note = "Translated voice unavailable right now. Showing translated text and original audio."
+                    else:
+                        note = "Could not build voice profile from this clip. Showing translated text and original audio."
+
+            db.execute(
+                """
+                insert or replace into memory_translations
+                  (memory_id, language, translated_text, audio_path, peaks_json, cloned, note, created_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (memory_id, target_lang, translated_text, audio_path, dumps(peaks), 1 if cloned else 0, note, utcnow()),
+            )
+            return {
+                "language": target_lang,
+                "text": translated_text,
+                "transcript": transcript,
+                "audio_url": public_media_url(audio_path) if audio_path else None,
+                "peaks": peaks,
+                "cloned": cloned,
+                "note": note,
+                "cached": False,
+            }
+        finally:
+            raw_path.unlink(missing_ok=True)
+            wav_path.unlink(missing_ok=True)
+            clip_path.unlink(missing_ok=True)
+            out_wav.unlink(missing_ok=True)
 
 
 @router.patch("/memories/{memory_id}/visibility")
@@ -404,6 +601,7 @@ def delete_memory(memory_id: str, auth: dict = Depends(require_member)):
     for rr in reply_rows:
         db.execute("delete from reply_translations where reply_id = ?", (rr["id"],))
         db.execute("delete from reply_meta where reply_id = ?", (rr["id"],))
+    db.execute("delete from memory_translations where memory_id = ?", (memory_id,))
     db.execute("delete from replies where target_type = 'memory' and target_id = ?", (memory_id,))
     db.execute("delete from share_links where memory_id = ?", (memory_id,))
     db.execute("delete from memory_visibility where memory_id = ?", (memory_id,))
