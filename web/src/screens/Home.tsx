@@ -316,7 +316,7 @@ export function HomeScreen() {
           </div>
           <TicketButton
             label="Share a memory"
-            className="flex-1 md:w-44 md:flex-none"
+            className="!min-h-[52px] h-[52px] flex-1 shrink-0 whitespace-nowrap px-7 text-[15px] md:w-auto md:flex-none"
             onClick={() => navigate('/share-memory')}
           />
         </div>

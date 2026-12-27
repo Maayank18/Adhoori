@@ -128,40 +128,42 @@ button {
   cursor: not-allowed;
 }
 
-.ticket-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 54px;
-  width: 100%;
-  padding: 12px 24px;
-  border: 1.5px dashed rgba(14, 15, 34, 0.35);
-  background: var(--marigold);
-  color: var(--night);
-  font-weight: 700;
-  font-size: 17px;
-  border-radius: 10px;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
-  transition: transform 120ms ease-out, opacity 200ms ease-out;
-  -webkit-mask-image:
-    radial-gradient(circle 9px at 0 50%, transparent 98%, black 100%),
-    radial-gradient(circle 9px at 100% 50%, transparent 98%, black 100%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    radial-gradient(circle 9px at 0 50%, transparent 98%, black 100%),
-    radial-gradient(circle 9px at 100% 50%, transparent 98%, black 100%);
-  mask-composite: intersect;
-}
+@layer components {
+  .ticket-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 54px;
+    width: 100%;
+    padding: 12px 24px;
+    border: 1.5px dashed rgba(14, 15, 34, 0.35);
+    background: var(--marigold);
+    color: var(--night);
+    font-weight: 700;
+    font-size: 17px;
+    border-radius: 10px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+    transition: transform 120ms ease-out, opacity 200ms ease-out;
+    -webkit-mask-image:
+      radial-gradient(circle 9px at 0 50%, transparent 98%, black 100%),
+      radial-gradient(circle 9px at 100% 50%, transparent 98%, black 100%);
+    -webkit-mask-composite: source-in;
+    mask-image:
+      radial-gradient(circle 9px at 0 50%, transparent 98%, black 100%),
+      radial-gradient(circle 9px at 100% 50%, transparent 98%, black 100%);
+    mask-composite: intersect;
+  }
 
-.ticket-btn:active:not(:disabled) {
-  transform: scale(0.97) translateY(1px);
-}
+  .ticket-btn:active:not(:disabled) {
+    transform: scale(0.97) translateY(1px);
+  }
 
-.ticket-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
+  .ticket-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
 }
 
 .field {
