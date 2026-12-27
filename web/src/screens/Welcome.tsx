@@ -51,6 +51,7 @@ export function Welcome() {
   const [demoTime, setDemoTime] = useState(0)
   const [demoDuration, setDemoDuration] = useState(DEMO_DURATION_S)
   const [demoPaused, setDemoPaused] = useState(false)
+  const [demoError, setDemoError] = useState<string | null>(null)
 
   const [familyName, setFamilyName] = useState('')
   const [memberName, setMemberName] = useState('')
@@ -58,7 +59,7 @@ export function Welcome() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const trailerAudioRef = useRef<HTMLAudioElement | null>(null)
+  const trailerAudioRef = useRef<HTMLAudioElement>(null)
   const curtainTimerRef = useRef<number | null>(null)
 
   // Smooth GPU-only 3D tilt for the centerpiece Split-Time Living Plate
@@ -81,9 +82,9 @@ export function Welcome() {
 
   // Cleanup any playing trailer audio & timers on unmount
   useEffect(() => {
+    const audioEl = trailerAudioRef.current
     return () => {
-      trailerAudioRef.current?.pause()
-      trailerAudioRef.current = null
+      audioEl?.pause()
       if (curtainTimerRef.current) window.clearTimeout(curtainTimerRef.current)
     }
   }, [])
@@ -93,48 +94,44 @@ export function Welcome() {
       window.clearTimeout(curtainTimerRef.current)
       curtainTimerRef.current = null
     }
-    const existing = trailerAudioRef.current
-    if (existing && trailerScene === 1 && existing.paused) {
-      setDemoPaused(false)
-      void existing.play().catch(() => undefined)
-      return
-    }
-    if (existing && trailerScene === 1 && !existing.paused) {
-      existing.pause()
-      setDemoPaused(true)
+    setDemoError(null)
+    const audio = trailerAudioRef.current
+
+    // Toggle pause/resume when already in the speaking scene
+    if (trailerScene === 1 && audio && !audio.ended) {
+      if (audio.paused) {
+        setDemoPaused(false)
+        void audio.play().catch((err) => {
+          setDemoPaused(true)
+          setDemoError(err instanceof Error ? `Audio blocked: ${err.message}` : 'Tap once more to allow audio.')
+        })
+      } else {
+        audio.pause()
+        setDemoPaused(true)
+      }
       return
     }
 
-    existing?.pause()
-    const audio = new Audio(DEMO_AUDIO_SRC)
-    audio.preload = 'auto'
-    trailerAudioRef.current = audio
+    // Start fresh from the beginning
     setDemoTime(0)
     setDemoPaused(false)
     setTrailerScene(1)
-    setSplitPct(0) // Reveal full warm living color as Nani speaks!
+    setSplitPct(0)
 
-    audio.onloadedmetadata = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) setDemoDuration(audio.duration)
+    if (!audio) {
+      setDemoError('Audio player is not ready. Please refresh the page.')
+      return
     }
-    audio.ontimeupdate = () => {
-      setDemoTime(audio.currentTime)
+    try {
+      audio.currentTime = 0
+    } catch {
+      // Ignore if metadata hasn't finished loading yet
     }
-    audio.onended = () => {
-      setDemoPaused(false)
-      setTrailerScene(2) // Dramatic silence moment on the cliffhanger line
-      curtainTimerRef.current = window.setTimeout(() => {
-        setTrailerScene(3)
-      }, reduce ? 350 : 1200)
-    }
-    audio.onerror = () => {
-      // Graceful fallback if audio cannot load
-      setTrailerScene(2)
-      curtainTimerRef.current = window.setTimeout(() => setTrailerScene(3), 1800)
-    }
-    void audio.play().catch(() => {
-      // Keep subtitle demo running cleanly if browser blocks playback
+    audio.muted = false
+    audio.volume = 1
+    void audio.play().catch((err) => {
       setDemoPaused(true)
+      setDemoError(err instanceof Error ? err.message : 'Your browser blocked playback. Tap Play again.')
     })
   }
 
@@ -143,10 +140,18 @@ export function Welcome() {
       window.clearTimeout(curtainTimerRef.current)
       curtainTimerRef.current = null
     }
-    trailerAudioRef.current?.pause()
-    trailerAudioRef.current = null
+    const audio = trailerAudioRef.current
+    if (audio) {
+      audio.pause()
+      try {
+        audio.currentTime = 0
+      } catch {
+        // ignore
+      }
+    }
     setDemoTime(0)
     setDemoPaused(false)
+    setDemoError(null)
     setTrailerScene(0)
     setSplitPct(52)
   }
@@ -161,6 +166,7 @@ export function Welcome() {
 
   const onPlateMove = (e: MouseEvent<HTMLDivElement>) => {
     if (reduce) return
+    if ((e.target as HTMLElement).closest('button')) return
     const rect = e.currentTarget.getBoundingClientRect()
     const rx = (e.clientX - rect.left) / rect.width
     const ry = (e.clientY - rect.top) / rect.height
@@ -407,6 +413,41 @@ export function Welcome() {
       <Projector active />
       <Curtains visible={trailerScene === 3} open={false} fullWidth />
 
+      {/* Attached DOM audio element for reliable cross-browser playback */}
+      <audio
+        ref={trailerAudioRef}
+        src={DEMO_AUDIO_SRC}
+        preload="auto"
+        playsInline
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration
+          if (Number.isFinite(d) && d > 0) setDemoDuration(d)
+        }}
+        onPlay={() => {
+          setDemoPaused(false)
+          setDemoError(null)
+        }}
+        onPause={(e) => {
+          if (trailerScene === 1 && !e.currentTarget.ended) {
+            setDemoPaused(true)
+          }
+        }}
+        onTimeUpdate={(e) => {
+          setDemoTime(e.currentTarget.currentTime)
+        }}
+        onEnded={() => {
+          setDemoPaused(false)
+          setTrailerScene(2)
+          curtainTimerRef.current = window.setTimeout(() => {
+            setTrailerScene(3)
+          }, reduce ? 350 : 1200)
+        }}
+        onError={() => {
+          setDemoError('Could not load /nani-demo.wav audio.')
+          setDemoPaused(true)
+        }}
+      />
+
       {/* Interactive Interval overlay when trailer finishes */}
       {trailerScene === 3 && (
         <motion.div
@@ -630,7 +671,7 @@ export function Welcome() {
             initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 14 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-            style={reduce ? undefined : { rotateX: tiltX, rotateY: tiltY, transformStyle: 'preserve-3d' }}
+            style={reduce ? undefined : { rotateX: tiltX, rotateY: tiltY }}
             onMouseMove={onPlateMove}
             onMouseLeave={onPlateLeave}
             className="relative mx-auto max-w-[540px]"
@@ -802,9 +843,13 @@ export function Welcome() {
               <div className="film-sprockets mx-2 mt-1.5 opacity-55" />
             </div>
 
-            <p className="mt-3 text-center text-[11px] text-[#F6EFE2]/45">
-              Hover across the frame to slide between memory and living color
-            </p>
+            {demoError ? (
+              <p className="mt-3 text-center text-xs font-medium text-[#F09A88]">{demoError}</p>
+            ) : (
+              <p className="mt-3 text-center text-[11px] text-[#F6EFE2]/45">
+                Hover across the frame to slide between memory and living color
+              </p>
+            )}
           </motion.div>
         </div>
       </section>
