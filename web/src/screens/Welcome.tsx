@@ -9,6 +9,7 @@ import { FilmFrame } from '../components/cinema/FilmFrame'
 import { Projector } from '../components/cinema/Projector'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 // Real loudness peaks extracted from /nani-demo.wav (13.28s, Sarvam Bulbul v4 Flash)
 const DEMO_AUDIO_SRC = '/nani-demo.wav'
@@ -38,6 +39,12 @@ export function Welcome() {
   const token = useSession((s) => s.token)
   const lastView = useSession((s) => s.lastView)
   const setSession = useSession((s) => s.setSession)
+  const startWarp = useUniverseMode((s) => s.startWarp)
+
+  const enterDemoUniverse = () => {
+    stopTrailer()
+    startWarp('demo', () => navigate('/aangan'))
+  }
 
   const showLanding = searchParams.get('landing') === '1'
   const isSignedIn = Boolean(token)
@@ -677,6 +684,14 @@ export function Welcome() {
             >
               Sample
             </Link>
+            <button
+              type="button"
+              onClick={enterDemoUniverse}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#6FD4C5]/45 bg-[#6FD4C5]/10 px-3 text-[12px] font-bold text-[#8DE6D8] transition-colors hover:bg-[#6FD4C5]/20"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#6FD4C5] shadow-[0_0_8px_#6FD4C5]" />
+              Demo Universe
+            </button>
             <span aria-hidden="true" className="mx-1 h-4 w-px bg-[#F6EFE2]/14" />
             {isSignedIn ? (
               <>
@@ -808,6 +823,17 @@ export function Welcome() {
 
           {/* Quiet secondary utility links */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[13px] md:justify-start">
+            <button
+              type="button"
+              onClick={enterDemoUniverse}
+              className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 font-bold text-[#8DE6D8] transition-colors hover:text-[#C4F8F0]"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#6FD4C5] shadow-[0_0_8px_#6FD4C5]" />
+              <span>Try Demo Universe (no login)</span>
+            </button>
+            <span aria-hidden="true" className="text-[#F6EFE2]/22">
+              •
+            </span>
             <Link
               to="/sample"
               className="font-medium text-[#F6EFE2]/70 underline decoration-[#F6EFE2]/25 underline-offset-4 transition-colors hover:text-[#F6B95E] hover:decoration-[#F6B95E]/60"

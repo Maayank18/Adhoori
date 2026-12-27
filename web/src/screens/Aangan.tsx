@@ -7,7 +7,9 @@ import { DoorUnveil } from '../components/cinema/DoorUnveil'
 import { Sheet } from '../components/cinema/Sheet'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { AppShell } from '../components/layout/AppShell'
+import { DEMO_FAMILY_NAME, DEMO_ME, DEMO_MEMBERS, DEMO_MEMORIES } from '../demo/demoData'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 type Circle = 'family' | 'friends' | 'others'
 
@@ -83,6 +85,9 @@ function layoutNodes(nodes: MeshNode[]) {
 
 export function AanganScreen() {
   const token = useSession((s) => s.token)
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
+  const demoHeardIds = useUniverseMode((s) => s.demoHeardIds)
+  const demoUnlockedIds = useUniverseMode((s) => s.demoUnlockedIds)
   const navigate = useNavigate()
   const reduce = useReducedMotion()
   const recorder = useRecorder()
@@ -120,6 +125,36 @@ export function AanganScreen() {
   const canvasScale = useTransform(scrollYProgress, [0, 1], [1, 0.94])
 
   const load = useCallback(() => {
+    if (isDemo) {
+      const nodes: MeshNode[] = DEMO_MEMBERS.map((m) => {
+        const mems = DEMO_MEMORIES.filter((x) => x.author_id === m.id)
+        const unheard = mems.filter((x) => x.unheard && !demoHeardIds.includes(x.id)).length
+        const waiting = mems.filter((x) => x.kind === 'adhoori' && !demoUnlockedIds.includes(x.id)).length
+        const glowCount = unheard + waiting
+        return {
+          id: m.id,
+          name: m.name,
+          relation: m.relation,
+          language: m.language,
+          circle: m.circle,
+          memory_count: mems.length,
+          unheard_memories: unheard,
+          waiting_stories: waiting,
+          pending_questions: 0,
+          glow_count: glowCount,
+          glow: glowCount > 0,
+        }
+      })
+      setMesh({
+        family_name: DEMO_FAMILY_NAME,
+        me: { id: DEMO_ME.id, name: DEMO_ME.name, relation: DEMO_ME.relation, language: DEMO_ME.language },
+        nodes,
+        unread_notifications: nodes.reduce((sum, n) => sum + n.glow_count, 0),
+      })
+      setJoinCode({ formatted_code: 'GAR-G78', whatsapp_url: 'https://wa.me/' })
+      setError(null)
+      return
+    }
     if (!token) {
       navigate('/')
       return
@@ -133,7 +168,7 @@ export function AanganScreen() {
     api<JoinCodePayload>('/families/join-code', { token })
       .then(setJoinCode)
       .catch(() => undefined)
-  }, [token, navigate])
+  }, [isDemo, demoHeardIds, demoUnlockedIds, token, navigate])
 
   useEffect(() => {
     load()

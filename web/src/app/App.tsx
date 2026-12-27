@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Link, Route, Routes } from 'react-router-dom'
 import { FilmFrame } from '../components/cinema/FilmFrame'
+import { UniverseWarpOverlay } from '../components/cinema/UniverseWarpOverlay'
 import { AccountScreen } from '../screens/Account'
 import { AanganScreen } from '../screens/Aangan'
 import { AskScreen } from '../screens/Ask'
@@ -27,7 +28,9 @@ export default function App() {
   }, [hydrate])
 
   return (
-    <Routes>
+    <>
+      <UniverseWarpOverlay />
+      <Routes>
       <Route path="/" element={<Welcome />} />
       <Route path="/home" element={<HomeScreen />} />
       <Route path="/share-memory" element={<ShareMemoryScreen />} />
@@ -61,5 +64,6 @@ export default function App() {
         }
       />
     </Routes>
+    </>
   )
 }

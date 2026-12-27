@@ -39,6 +39,7 @@ type Props = {
   emptyText?: string
   onRefresh: () => void
   onReplyUpdate?: (replyId: string, tr: VoiceReplyTranslation) => void
+  onLocalSend?: (reply: ThreadReply) => void
   maxSeconds?: number
 }
 
@@ -315,6 +316,7 @@ export function VoiceThread({
   emptyText = 'No notes yet. Send the first voice reply or reaction.',
   onRefresh,
   onReplyUpdate,
+  onLocalSend,
   maxSeconds = 35,
 }: Props) {
   const token = useSession((s) => s.token)
@@ -350,6 +352,19 @@ export function VoiceThread({
   }, [recorder.recording, maxSeconds])
 
   const sendReaction = async (emoji: string) => {
+    if (onLocalSend) {
+      onLocalSend({
+        id: `demo-r-${Date.now()}`,
+        kind: 'reaction',
+        author_id: myId || 'demo-mayank',
+        author_name: 'You',
+        reaction: emoji,
+        text_content: null,
+        audio_url: null,
+        created_at: new Date().toISOString(),
+      })
+      return
+    }
     if (!token || busy) return
     setBusy(true)
     setError(null)
@@ -367,7 +382,22 @@ export function VoiceThread({
   }
 
   const sendTextReply = async () => {
-    if (!token || !replyText.trim() || busy) return
+    if (!replyText.trim()) return
+    if (onLocalSend) {
+      onLocalSend({
+        id: `demo-t-${Date.now()}`,
+        kind: 'text',
+        author_id: myId || 'demo-mayank',
+        author_name: 'You',
+        reaction: null,
+        text_content: replyText.trim(),
+        audio_url: null,
+        created_at: new Date().toISOString(),
+      })
+      setReplyText('')
+      return
+    }
+    if (!token || busy) return
     setBusy(true)
     setError(null)
     try {
@@ -385,7 +415,26 @@ export function VoiceThread({
   }
 
   const sendVoiceReply = async () => {
-    if (!token || !recorder.blob || busy) return
+    if (!recorder.blob) return
+    if (onLocalSend) {
+      const localUrl = URL.createObjectURL(recorder.blob)
+      onLocalSend({
+        id: `demo-v-${Date.now()}`,
+        kind: 'voice',
+        author_id: myId || 'demo-mayank',
+        author_name: 'You',
+        reaction: null,
+        text_content: null,
+        audio_url: localUrl,
+        duration_ms: elapsed * 1000,
+        language: 'hi-IN',
+        same_language: true,
+        created_at: new Date().toISOString(),
+      })
+      recorder.reset()
+      return
+    }
+    if (!token || busy) return
     setBusy(true)
     setError(null)
     try {
@@ -436,7 +485,7 @@ export function VoiceThread({
             <VoiceBubble
               key={r.id}
               reply={r}
-              isMine={Boolean(myId && r.author_id === myId)}
+              isMine={Boolean((myId && r.author_id === myId) || (onLocalSend && r.author_id === 'demo-mayank'))}
               token={token}
               onTranslated={(id, tr) => onReplyUpdate?.(id, tr)}
             />

@@ -5,7 +5,9 @@ import { PosterCard } from '../components/cinema/PosterCard'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { VoiceThread, type ThreadReply } from '../components/cinema/VoiceThread'
 import { AppShell } from '../components/layout/AppShell'
+import { DEMO_ME, DEMO_MEMBERS, DEMO_MEMORIES, DEMO_SEED_REPLIES } from '../demo/demoData'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 type RoomPayload = {
   person: { id: string; name: string; relation: string; language: string; circle: 'family' | 'friends' | 'others' }
@@ -18,19 +20,63 @@ type RoomPayload = {
 export function PersonRoomScreen() {
   const { memberId } = useParams()
   const token = useSession((s) => s.token)
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
+  const demoReplies = useUniverseMode((s) => s.demoReplies)
+  const addDemoReply = useUniverseMode((s) => s.addDemoReply)
+  const demoHeardIds = useUniverseMode((s) => s.demoHeardIds)
+  const demoUnlockedIds = useUniverseMode((s) => s.demoUnlockedIds)
   const navigate = useNavigate()
   const [room, setRoom] = useState<RoomPayload | null>(null)
   const [voiceReplies, setVoiceReplies] = useState<ThreadReply[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const loadReplies = useCallback(() => {
+    if (isDemo && memberId) {
+      const bucket = `room:${memberId}`
+      setVoiceReplies([...(DEMO_SEED_REPLIES[bucket] || []), ...(demoReplies[bucket] || [])])
+      return
+    }
     if (!token || !memberId) return
     api<{ replies: ThreadReply[] }>(`/aangan/rooms/${memberId}/replies`, { token })
       .then((res) => setVoiceReplies(res.replies))
       .catch(() => undefined)
-  }, [token, memberId])
+  }, [isDemo, demoReplies, token, memberId])
 
   const load = useCallback(() => {
+    if (isDemo && memberId) {
+      const person = DEMO_MEMBERS.find((m) => m.id === memberId) || DEMO_ME
+      const mems = DEMO_MEMORIES.filter((m) => m.author_id === person.id)
+      const callMem = mems.find((m) => m.kind === 'adhoori' && !demoUnlockedIds.includes(m.id))
+      setRoom({
+        person: {
+          id: person.id,
+          name: person.name,
+          relation: person.relation,
+          language: person.language,
+          circle: person.circle,
+        },
+        memories: mems.map((m) => ({
+          id: m.id,
+          title: m.title,
+          kind: m.kind,
+          status: demoUnlockedIds.includes(m.id) ? 'COMPLETE' : m.status,
+          photo_url: m.photo_url,
+          heard: demoHeardIds.includes(m.id) || !m.unheard,
+        })),
+        shared_stories: mems.map((m) => ({
+          id: m.id,
+          title: m.title,
+          question: m.follow_up || m.title,
+          status: demoUnlockedIds.includes(m.id) ? 'COMPLETE' : m.status,
+          photo_url: m.photo_url,
+        })),
+        call_story_id: callMem?.id || null,
+        unread_notifications: 0,
+      })
+      setError(null)
+      loadReplies()
+      return
+    }
     if (!token || !memberId) {
       navigate('/')
       return
@@ -42,13 +88,17 @@ export function PersonRoomScreen() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not open this room.'))
     loadReplies()
-  }, [token, memberId, navigate, loadReplies])
+  }, [isDemo, demoHeardIds, demoUnlockedIds, token, memberId, navigate, loadReplies])
 
   useEffect(() => {
     load()
   }, [load])
 
   const changeCircle = async (circle: 'family' | 'friends' | 'others') => {
+    if (isDemo) {
+      setRoom((prev) => (prev ? { ...prev, person: { ...prev.person, circle } } : prev))
+      return
+    }
     if (!token || !memberId || !room) return
     await api(`/aangan/relationships/${memberId}`, {
       token,
@@ -101,7 +151,7 @@ export function PersonRoomScreen() {
                 <TicketButton
                   label={`Call ${room.person.name}`}
                   className="md:w-auto"
-                  onClick={() => navigate(`/story/${room.call_story_id}/call`)}
+                  onClick={() => navigate(isDemo ? `/memory/${room.call_story_id}` : `/story/${room.call_story_id}/call`)}
                 />
               )}
               <Link
@@ -145,7 +195,7 @@ export function PersonRoomScreen() {
                 {room.shared_stories.map((s) => (
                   <PosterCard
                     key={s.id}
-                    to={`/story/${s.id}`}
+                    to={isDemo ? `/memory/${s.id}` : `/story/${s.id}`}
                     photo={s.photo_url}
                     title={s.title || s.question}
                     status={s.status}
@@ -167,9 +217,14 @@ export function PersonRoomScreen() {
             endpoint={`/aangan/rooms/${room.person.id}/replies`}
             replies={voiceReplies}
             title={`Voice notes with ${room.person.name}`}
-            subtitle="Exchange real voice notes right here — zero AI cost in the same language."
+            subtitle={
+              isDemo
+                ? `Demo thread — record a voice note or reaction right here to try chatting with ${room.person.name}.`
+                : 'Exchange real voice notes right here — zero AI cost in the same language.'
+            }
             emptyText={`Send ${room.person.name} a short voice note to say hello.`}
             onRefresh={loadReplies}
+            onLocalSend={isDemo ? (reply) => addDemoReply(`room:${room.person.id}`, reply) : undefined}
             onReplyUpdate={(replyId, tr) => {
               setVoiceReplies((prev) => prev.map((r) => (r.id === replyId ? { ...r, translated: tr } : r)))
             }}

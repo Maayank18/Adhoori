@@ -4,7 +4,9 @@ import { api } from '../api/client'
 import { PosterCard } from '../components/cinema/PosterCard'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { AppShell } from '../components/layout/AppShell'
+import { DEMO_FAMILY_NAME, DEMO_ME, DEMO_MEMORIES } from '../demo/demoData'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 type MemoryItem = {
   id: string
@@ -102,11 +104,99 @@ function SectionHeading({
 export function HomeScreen() {
   const token = useSession((s) => s.token)
   const clear = useSession((s) => s.clear)
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
+  const demoHeardIds = useUniverseMode((s) => s.demoHeardIds)
+  const demoUnlockedIds = useUniverseMode((s) => s.demoUnlockedIds)
   const navigate = useNavigate()
   const [data, setData] = useState<HomePayload | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(() => {
+    if (isDemo) {
+      const demoData: HomePayload = {
+        family: { id: 'demo-fam', name: DEMO_FAMILY_NAME },
+        me: { id: DEMO_ME.id, name: DEMO_ME.name, relation: DEMO_ME.relation, language: DEMO_ME.language },
+        memory_of_the_day: {
+          id: 'demo-mem-kanchan',
+          title: 'Our favourite evening together',
+          kind: 'open',
+          status: 'COMPLETE',
+          author_name: 'Kanchan',
+          photo_url: '/demo/kanchan-deepak.jpg',
+          heard: demoHeardIds.includes('demo-mem-kanchan'),
+        },
+        questions_for_me: [
+          {
+            id: 'demo-mem-emily',
+            title: 'Midnight valley lights',
+            question: 'What made you smile most on the Manali road?',
+            status: 'ASKED',
+            photo_url: '/demo/night-lights.png',
+            teller_name: 'Mayank',
+            asker_name: 'Emily',
+          },
+        ],
+        new_memories: DEMO_MEMORIES.filter(
+          (m) => m.author_id !== DEMO_ME.id && m.unheard && !demoHeardIds.includes(m.id),
+        ).map((m) => ({
+          id: m.id,
+          title: m.title,
+          kind: m.kind,
+          status: demoUnlockedIds.includes(m.id) ? 'COMPLETE' : m.status,
+          author_name: m.author_name,
+          photo_url: m.photo_url,
+          heard: false,
+        })),
+        interval_stories: DEMO_MEMORIES.filter(
+          (m) => m.kind === 'adhoori' && !demoUnlockedIds.includes(m.id),
+        ).map((m) => ({
+          id: m.id,
+          title: m.title,
+          question: m.follow_up || m.title,
+          status: 'ADHOORI',
+          photo_url: m.photo_url,
+          teller_name: m.author_name,
+          asker_name: 'Mayank',
+        })),
+        processing_stories: [],
+        completed_stories: DEMO_MEMORIES.filter(
+          (m) => m.kind === 'open' || demoUnlockedIds.includes(m.id),
+        ).map((m) => ({
+          id: m.id,
+          title: m.title,
+          question: m.title,
+          status: 'COMPLETE',
+          photo_url: m.photo_url,
+          teller_name: m.author_name,
+          asker_name: 'Mayank',
+        })),
+        recent_replies: [
+          {
+            id: 'dr-1',
+            target_type: 'memory',
+            target_id: 'demo-mem-kanchan',
+            kind: 'reaction',
+            text_content: null,
+            reaction: '♥',
+            author_name: 'Deepak',
+          },
+          {
+            id: 'dr-3',
+            target_type: 'memory',
+            target_id: 'demo-mem-emily',
+            kind: 'voice',
+            text_content: 'Sent a 9s voice reply',
+            reaction: null,
+            author_name: 'Steve',
+          },
+        ],
+        photos: DEMO_MEMORIES.map((m) => ({ id: m.id, url: m.photo_url })),
+        unread_notifications: 3,
+      }
+      setData(demoData)
+      setError(null)
+      return
+    }
     if (!token) {
       navigate('/')
       return
@@ -125,7 +215,7 @@ export function HomeScreen() {
         }
         setError(msg)
       })
-  }, [token, navigate, clear])
+  }, [isDemo, demoHeardIds, demoUnlockedIds, token, navigate, clear])
 
   useEffect(() => {
     load()
@@ -394,7 +484,7 @@ export function HomeScreen() {
                   {data.interval_stories.map((s) => (
                     <PosterCard
                       key={s.id}
-                      to={`/story/${s.id}`}
+                      to={isDemo ? `/memory/${s.id}` : `/story/${s.id}`}
                       photo={s.photo_url}
                       title={s.title || s.question}
                       status={s.status}
@@ -431,7 +521,7 @@ export function HomeScreen() {
                   {data.completed_stories.map((s) => (
                     <PosterCard
                       key={s.id}
-                      to={`/story/${s.id}`}
+                      to={isDemo ? `/memory/${s.id}` : `/story/${s.id}`}
                       photo={s.photo_url}
                       title={s.title || s.question}
                       status={s.status}
@@ -481,7 +571,7 @@ export function HomeScreen() {
                   {data.questions_for_me.map((q) => (
                     <li key={q.id}>
                       <Link
-                        to={`/story/${q.id}`}
+                        to={isDemo ? `/memory/${q.id}` : `/story/${q.id}`}
                         className="block rounded-xl border border-[#F6EFE2]/8 bg-[#0E0F22]/75 px-3.5 py-3 text-sm transition-colors hover:border-[#F2A33A]/45"
                       >
                         <p className="font-semibold text-[#F6EFE2]">{q.question}</p>
@@ -538,7 +628,7 @@ export function HomeScreen() {
                   {data.photos.slice(0, 8).map((p) => (
                     <Link
                       key={p.id}
-                      to={`/photo/${p.id}`}
+                      to={isDemo ? `/memory/${p.id}` : `/photo/${p.id}`}
                       className="aspect-square overflow-hidden rounded-xl border border-[#F6EFE2]/18 transition-transform hover:scale-[1.03]"
                     >
                       <img src={p.url} alt="" className="h-full w-full object-cover" />

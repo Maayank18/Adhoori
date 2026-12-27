@@ -4,7 +4,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { AppShell } from '../components/layout/AppShell'
+import { DEMO_MEMBERS, DEMO_MEMORIES } from '../demo/demoData'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 type UniverseMemory = {
   id: string
@@ -28,6 +30,10 @@ type UniversePerson = {
 
 export function UniverseScreen() {
   const token = useSession((s) => s.token)
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
+  const demoHeardIds = useUniverseMode((s) => s.demoHeardIds)
+  const demoUnlockedIds = useUniverseMode((s) => s.demoUnlockedIds)
+  const markDemoHeard = useUniverseMode((s) => s.markDemoHeard)
   const navigate = useNavigate()
   const reduce = useReducedMotion()
   const [params] = useSearchParams()
@@ -41,6 +47,40 @@ export function UniverseScreen() {
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
+    if (isDemo) {
+      const grouped: UniversePerson[] = []
+      const pool = [{ id: 'demo-mayank', name: 'Mayank', relation: 'You · Host' }, ...DEMO_MEMBERS]
+      for (const p of pool) {
+        const mems = DEMO_MEMORIES.filter((m) => m.author_id === p.id)
+        if (!mems.length) continue
+        grouped.push({
+          id: p.id,
+          name: p.name,
+          relation: p.relation,
+          memories: mems.map((m) => ({
+            id: m.id,
+            title: m.title,
+            kind: m.kind,
+            status: demoUnlockedIds.includes(m.id) ? 'COMPLETE' : m.status,
+            photo_url: m.photo_url,
+            audio_url: m.audio_url,
+            peaks: m.peaks,
+            cloned: false,
+            heard: demoHeardIds.includes(m.id) || !m.unheard,
+            story_id: m.kind === 'adhoori' ? m.id : null,
+          })),
+        })
+      }
+      setPeople(grouped)
+      setUnread(3)
+      const targetPerson = params.get('person')
+      if (targetPerson) {
+        const pIndex = grouped.findIndex((p) => p.id === targetPerson)
+        if (pIndex >= 0) setPersonIdx(pIndex)
+      }
+      setLoaded(true)
+      return
+    }
     if (!token) {
       navigate('/')
       return
@@ -67,7 +107,7 @@ export function UniverseScreen() {
         setError(err instanceof Error ? err.message : 'Could not open the Memory Universe.')
         setLoaded(true)
       })
-  }, [token, navigate, params])
+  }, [isDemo, demoHeardIds, demoUnlockedIds, token, navigate, params])
 
   const person = people[personIdx]
   const memory = person?.memories[memIdx]
@@ -252,9 +292,9 @@ export function UniverseScreen() {
                       src={memory.audio_url}
                       peaks={memory.peaks}
                       onPlayingChange={(playing) => {
-                        if (playing && token && !memory.heard) {
-                          void api(`/memories/${memory.id}/heard`, { token, method: 'POST' }).catch(() => undefined)
-                        }
+                        if (!playing || memory.heard) return
+                        if (isDemo) markDemoHeard(memory.id)
+                        else if (token) void api(`/memories/${memory.id}/heard`, { token, method: 'POST' }).catch(() => undefined)
                       }}
                     />
                   )}
@@ -264,8 +304,11 @@ export function UniverseScreen() {
                       Open &amp; Reply
                     </Link>
                     {memory.kind === 'adhoori' && memory.story_id && memory.status !== 'COMPLETE' && (
-                      <Link to={`/story/${memory.story_id}/call`} className="btn !min-h-10 !px-4 !text-xs inline-flex items-center">
-                        Call to unlock
+                      <Link
+                        to={isDemo ? `/memory/${memory.id}` : `/story/${memory.story_id}/call`}
+                        className="btn !min-h-10 !px-4 !text-xs inline-flex items-center"
+                      >
+                        {isDemo ? 'Simulate call' : 'Call to unlock'}
                       </Link>
                     )}
                     <div className="flex gap-1.5">

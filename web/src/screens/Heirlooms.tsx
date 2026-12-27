@@ -6,7 +6,9 @@ import { LANGUAGES } from '../app/i18n'
 import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { AppShell } from '../components/layout/AppShell'
+import { DEMO_HEIRLOOMS } from '../demo/demoData'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 type HeirloomNarration = {
   audio_url: string
@@ -54,6 +56,7 @@ function langName(code: string): string {
 export function HeirloomsScreen() {
   const token = useSession((s) => s.token)
   const myLang = useSession((s) => s.language) || 'en-IN'
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
   const navigate = useNavigate()
   const reduce = useReducedMotion()
 
@@ -87,6 +90,40 @@ export function HeirloomsScreen() {
   const [ttsBusy, setTtsBusy] = useState(false)
 
   const load = useCallback(() => {
+    if (isDemo) {
+      const mapped: Heirloom[] = DEMO_HEIRLOOMS.map((d) => ({
+        id: d.id,
+        title: d.title,
+        doc_kind: d.doc_kind,
+        source_language: d.source_language,
+        year_label: d.year_label,
+        status: 'READY',
+        extracted_text: d.extracted_text,
+        translations: d.translations,
+        narrations: {
+          [d.source_language]: { audio_url: d.audio_url, peaks: d.audio_peaks },
+          'en-IN': { audio_url: d.audio_url, peaks: d.audio_peaks },
+        },
+        prism: d.prism,
+        error: null,
+        photo_url: d.photo_url,
+        is_author: false,
+        created_at: '2026-12-26T10:00:00Z',
+      }))
+      setItems(mapped)
+      setStats({
+        total: mapped.length,
+        ready: mapped.length,
+        processing: 0,
+        letters: mapped.filter((m) => m.doc_kind === 'letter').length,
+        wedding_cards: mapped.filter((m) => m.doc_kind === 'wedding_card').length,
+        album_pages: mapped.filter((m) => m.doc_kind === 'album_page').length,
+        postcards: mapped.filter((m) => m.doc_kind === 'postcard').length,
+      })
+      setSelectedId((prev) => prev || mapped[0]?.id || null)
+      setError(null)
+      return
+    }
     if (!token) {
       navigate('/')
       return
@@ -98,7 +135,7 @@ export function HeirloomsScreen() {
         setError(null)
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not load your heirloom archive.'))
-  }, [token, navigate])
+  }, [isDemo, token, navigate])
 
   useEffect(() => {
     load()
@@ -122,6 +159,10 @@ export function HeirloomsScreen() {
   }
 
   const submitScan = async () => {
+    if (isDemo) {
+      setNote('Demo Universe is read-only — switch to My World to scan your own letters & wedding cards with Sarvam Vision.')
+      return
+    }
     if (!token || !file) return
     setScanning(true)
     setError(null)
@@ -151,7 +192,6 @@ export function HeirloomsScreen() {
   }
 
   const switchLang = async (item: Heirloom, target: string) => {
-    if (!token) return
     if (target === 'original' || target === item.source_language) {
       setViewLang('original')
       return
@@ -160,6 +200,11 @@ export function HeirloomsScreen() {
       setViewLang(target)
       return
     }
+    if (isDemo) {
+      setNote('Demo wedding card & album note include Hindi and English previews. Live mode translates all 10 languages!')
+      return
+    }
+    if (!token) return
     setTrBusy(true)
     setError(null)
     try {
@@ -181,6 +226,10 @@ export function HeirloomsScreen() {
   }
 
   const readAloud = async (item: Heirloom) => {
+    if (isDemo) {
+      setNote('Demo preview uses pre-recorded Sarvam Bulbul narration. Live mode generates cached audio in any language.')
+      return
+    }
     if (!token) return
     const lang = viewLang === 'original' ? item.source_language : viewLang
     if (item.narrations[lang]) return
@@ -206,6 +255,10 @@ export function HeirloomsScreen() {
   }
 
   const remove = async (item: Heirloom) => {
+    if (isDemo) {
+      setNote('Demo heirlooms cannot be deleted. Switch to My World to manage your own archive.')
+      return
+    }
     if (!token || !window.confirm('Delete this scanned heirloom?')) return
     await api(`/heirlooms/${item.id}`, { token, method: 'DELETE' })
     setSelectedId(null)

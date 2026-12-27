@@ -6,7 +6,9 @@ import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { VoiceThread, type ThreadReply } from '../components/cinema/VoiceThread'
 import { AppShell } from '../components/layout/AppShell'
+import { DEMO_MEMORIES, DEMO_SEED_REPLIES } from '../demo/demoData'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 type MemoryTranslation = {
   language: string
@@ -48,6 +50,12 @@ export function MemoryScreen() {
   const { id } = useParams()
   const token = useSession((s) => s.token)
   const myLang = useSession((s) => s.language) || 'hi-IN'
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
+  const demoReplies = useUniverseMode((s) => s.demoReplies)
+  const addDemoReply = useUniverseMode((s) => s.addDemoReply)
+  const markDemoHeard = useUniverseMode((s) => s.markDemoHeard)
+  const demoUnlockedIds = useUniverseMode((s) => s.demoUnlockedIds)
+  const unlockDemoMemory = useUniverseMode((s) => s.unlockDemoMemory)
   const navigate = useNavigate()
 
   const [memory, setMemory] = useState<MemoryData | null>(null)
@@ -55,12 +63,45 @@ export function MemoryScreen() {
   const [activeLang, setActiveLang] = useState<string>('original')
   const [trBusy, setTrBusy] = useState(false)
   const [trError, setTrError] = useState<string | null>(null)
+  const [simCalling, setSimCalling] = useState(false)
   const [shareInfo, setShareInfo] = useState<{ share_url: string; whatsapp_url: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
 
   const load = useCallback(() => {
-    if (!id || !token) return
+    if (!id) return
+    if (isDemo) {
+      const dm = DEMO_MEMORIES.find((m) => m.id === id) || DEMO_MEMORIES[0]
+      const unlocked = demoUnlockedIds.includes(dm.id)
+      setMemory({
+        id: dm.id,
+        title: dm.title,
+        kind: dm.kind,
+        status: unlocked ? 'COMPLETE' : dm.status,
+        visibility: dm.visibility,
+        circles: ['family'],
+        is_author: false,
+        author: { id: dm.author_id, name: dm.author_name, relation: 'Garg Parivaar', language: dm.language },
+        photo_url: dm.photo_url,
+        audio_url: dm.audio_url,
+        peaks: dm.peaks,
+        language: dm.language,
+        cloned: false,
+        transcript: dm.transcript_original,
+        transcript_original: dm.transcript_original,
+        translations: dm.translations,
+        can_translate_in_voice: dm.cloned_preview,
+        heard: !dm.unheard,
+        story:
+          dm.kind === 'adhoori'
+            ? { id: dm.id, status: unlocked ? 'COMPLETE' : 'ADHOORI', follow_up: dm.follow_up || null }
+            : null,
+      })
+      setReplies([...(DEMO_SEED_REPLIES[dm.id] || []), ...(demoReplies[dm.id] || [])])
+      setError(null)
+      return
+    }
+    if (!token) return
     api<MemoryData>(`/memories/${id}`, { token })
       .then((res) => {
         setMemory(res)
@@ -70,15 +111,15 @@ export function MemoryScreen() {
     api<{ replies: ThreadReply[] }>(`/memories/${id}/replies`, { token })
       .then((res) => setReplies(res.replies))
       .catch(() => undefined)
-  }, [id, token])
+  }, [id, isDemo, demoReplies, demoUnlockedIds, token])
 
   useEffect(() => {
-    if (!token) {
+    if (!isDemo && !token) {
       navigate('/')
       return
     }
     load()
-  }, [token, navigate, load])
+  }, [isDemo, token, navigate, load])
 
   const cachedMap = useMemo(() => {
     const map: Record<string, MemoryTranslation> = {}
@@ -105,6 +146,10 @@ export function MemoryScreen() {
     // Cached hit -> instant zero-cost switch!
     if (cachedMap[target]) {
       setActiveLang(target)
+      return
+    }
+    if (isDemo) {
+      setNote('Demo includes pre-cached Hindi & English previews. Live mode translates all 10 languages!')
       return
     }
     setTrBusy(true)
@@ -145,7 +190,12 @@ export function MemoryScreen() {
   }
 
   const markHeard = () => {
-    if (!id || !token || !memory || memory.heard) return
+    if (!id || !memory) return
+    if (isDemo) {
+      markDemoHeard(memory.id)
+      return
+    }
+    if (!token || memory.heard) return
     void api(`/memories/${id}/heard`, { token, method: 'POST' }).catch(() => undefined)
   }
 
@@ -329,9 +379,27 @@ export function MemoryScreen() {
 
             {memory.story && memory.kind === 'adhoori' && memory.status !== 'COMPLETE' && (
               <TicketButton
-                label="Open the interval & call to unlock"
+                busy={simCalling}
+                label={
+                  isDemo
+                    ? simCalling
+                      ? 'Simulating 60s family call…'
+                      : `Simulate call with ${memory.author?.name || 'them'} to unlock`
+                    : 'Open the interval & call to unlock'
+                }
                 className="mt-4"
-                onClick={() => navigate(`/story/${memory.story!.id}`)}
+                onClick={() => {
+                  if (isDemo) {
+                    setSimCalling(true)
+                    window.setTimeout(() => {
+                      setSimCalling(false)
+                      unlockDemoMemory(memory.id)
+                      setNote('Simulated call complete — living color & ending unlocked!')
+                    }, 1200)
+                  } else {
+                    navigate(`/story/${memory.story!.id}`)
+                  }
+                }}
               />
             )}
 
@@ -385,6 +453,7 @@ export function MemoryScreen() {
               title="Reply by voice"
               subtitle={`Answer ${memory.author?.name || 'them'} with your real voice, note, or reaction.`}
               onRefresh={load}
+              onLocalSend={isDemo ? (reply) => addDemoReply(memory.id, reply) : undefined}
               onReplyUpdate={(replyId, tr) => {
                 setReplies((prev) => prev.map((r) => (r.id === replyId ? { ...r, translated: tr } : r)))
               }}
