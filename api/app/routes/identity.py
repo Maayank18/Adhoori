@@ -117,7 +117,7 @@ def get_join_code(auth: dict = Depends(require_member)):
     family = auth["family"]
     code = ensure_join_code(family["id"])
     formatted = format_join_code(code)
-    app_url = get_settings().app_url.rstrip("/")
+    app_url = get_settings().primary_app_url
     msg = f"Join {family['name']} on Adhoori! Open {app_url}, tap 'Join Aangan', and enter code: {formatted}"
     return {
         "family_name": family["name"],
@@ -145,7 +145,7 @@ def rotate_join_code(auth: dict = Depends(require_member)):
             (family["id"], new_code, now, now),
         )
     formatted = format_join_code(new_code)
-    app_url = get_settings().app_url.rstrip("/")
+    app_url = get_settings().primary_app_url
     msg = f"Join {family['name']} on Adhoori! Open {app_url}, tap 'Join Aangan', and enter code: {formatted}"
     return {
         "family_name": family["name"],
@@ -323,7 +323,7 @@ def create_invite(body: InviteCreate, auth: dict = Depends(require_member)):
         ),
     )
     settings = get_settings()
-    link = f"{settings.app_url.rstrip('/')}/invite/{token}"
+    link = f"{settings.primary_app_url}/invite/{token}"
     wa_text = quote(f"{inviter['name']} invited you to join {family['name']} on Adhoori: {link}")
     return {
         "id": invite_id,

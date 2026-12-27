@@ -19,7 +19,7 @@ from app.services import audio as audio_svc
 from app.services import sarvam
 from app.services.budget import named_lock
 from app.services.pipeline import permitted_audio, process_story
-from app.storage import check_audio, check_image, get_storage
+from app.storage import check_audio, check_image, get_storage, safe_audio_ext
 
 router = APIRouter()
 
@@ -173,9 +173,7 @@ async def create_memory(
     if audio is not None:
         audio_bytes = await audio.read()
         check_audio(len(audio_bytes))
-        suffix = "webm"
-        if audio.filename and "." in audio.filename:
-            suffix = audio.filename.rsplit(".", 1)[-1][:8]
+        suffix = safe_audio_ext(audio.filename)
         audio_path = f"{fid}/memories/{memory_id}/voice-{secrets.token_hex(8)}.{suffix}"
         storage.save(audio_path, audio_bytes)
 
@@ -706,11 +704,7 @@ async def _create_reply(
             raise AppError("missing_audio", "Please record a voice reply.", 400)
         data = await audio_file.read()
         check_audio(len(data))
-        suffix = "webm"
-        if audio_file.filename and "." in audio_file.filename:
-            suffix = audio_file.filename.rsplit(".", 1)[-1][:8].lower()
-            if not suffix.isalnum():
-                suffix = "webm"
+        suffix = safe_audio_ext(audio_file.filename)
 
         # Compute real duration and 64-bar waveform locally (zero AI cost).
         work_dir = settings.data_dir / "work" / f"reply-{reply_id}"

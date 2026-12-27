@@ -66,6 +66,14 @@ class Settings(BaseSettings):
             raise RuntimeError("MEDIA_SECRET is required when MOCK_AI or MOCK_CALLS is false.")
 
     @property
+    def primary_app_url(self) -> str:
+        for raw in (self.app_url or "").split(","):
+            cleaned = raw.strip().rstrip("/")
+            if cleaned:
+                return cleaned
+        return "http://localhost:5173"
+
+    @property
     def cors_origins(self) -> list[str]:
         origins = {
             "http://localhost:5173",

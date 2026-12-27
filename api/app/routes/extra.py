@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from app.auth import require_family
-from app.db import get_db, utcnow
+from app.db import get_db, new_id, utcnow
 from app.errors import AppError
 from app.security import is_consent_media_path, public_media_url, verify_media
 from app.services.budget import today_usage
@@ -75,7 +75,7 @@ async def transcribe_question(file: UploadFile = File(...), family: dict = Depen
     data = await file.read()
     check_audio(len(data))
     settings = get_settings()
-    dest = settings.data_dir / "work" / f"ask-{family['id']}.webm"
+    dest = settings.data_dir / "work" / f"ask-{new_id()}.webm"
     wav = dest.with_suffix(".wav")
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -107,7 +107,7 @@ async def voice_command(file: UploadFile = File(...), family: dict = Depends(req
     data = await file.read()
     check_audio(len(data))
     settings = get_settings()
-    dest = settings.data_dir / "work" / f"cmd-{family['id']}.webm"
+    dest = settings.data_dir / "work" / f"cmd-{new_id()}.webm"
     wav = dest.with_suffix(".wav")
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:

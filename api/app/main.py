@@ -42,11 +42,20 @@ _EXPENSIVE_HITS: dict[str, deque] = defaultdict(deque)
 def _is_expensive_path(path: str, method: str) -> bool:
     if method != "POST":
         return False
-    if path in {"/transcribe", "/voice-command", "/families/join", "/auth/pair", "/heirlooms"}:
+    if path in {"/transcribe", "/voice-command", "/families/join", "/auth/pair", "/heirlooms", "/memories"}:
         return True
-    if path.endswith(("/answer", "/retry", "/question-voice", "/cut", "/call", "/translate", "/read-aloud")):
+    if path.endswith(("/answer", "/retry", "/question-voice", "/consent", "/cut", "/call", "/translate", "/read-aloud")):
         return True
     return False
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
 
 
 @app.middleware("http")

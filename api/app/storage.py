@@ -19,6 +19,15 @@ ALLOWED_IMAGE = {
     "image/heif",
 }
 ALLOWED_AUDIO_PREFIX = ("audio/", "video/webm", "application/octet-stream")
+ALLOWED_AUDIO_EXT = {"webm", "mp4", "m4a", "ogg", "wav", "mp3", "aac", "flac"}
+
+
+def safe_audio_ext(filename: str | None) -> str:
+    if filename and "." in filename:
+        ext = filename.rsplit(".", 1)[-1].strip().lower()
+        if ext in ALLOWED_AUDIO_EXT:
+            return ext
+    return "webm"
 
 
 class Storage:
@@ -45,8 +54,9 @@ class Storage:
             return False
 
     def resolve(self, relative: str) -> Path:
-        path = (self.root / relative).resolve()
-        if not str(path).startswith(str(self.root.resolve())):
+        root = self.root.resolve()
+        path = (root / relative).resolve()
+        if not path.is_relative_to(root):
             raise AppError("forbidden", "Invalid file path", 403)
         return path
 

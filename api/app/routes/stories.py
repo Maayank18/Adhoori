@@ -45,7 +45,7 @@ def create_story(body: StoryCreate, family: dict = Depends(require_family)):
         (new_id(), story_id, hash_token(token), expires.isoformat(), utcnow()),
     )
     settings = get_settings()
-    link = f"{settings.app_url.rstrip('/')}/ask/{token}"
+    link = f"{settings.primary_app_url}/ask/{token}"
     return {
         "id": story_id,
         "status": "ASKED",

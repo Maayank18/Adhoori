@@ -52,7 +52,7 @@ def create_share_link(memory_id: str, body: ShareCreate | None = None, auth: dic
         (share_id, family["id"], memory_id, me["id"], hash_token(token), expires, utcnow()),
     )
     settings = get_settings()
-    share_url = f"{settings.app_url.rstrip('/')}/share/{token}"
+    share_url = f"{settings.primary_app_url}/share/{token}"
     label = memory["title"].strip() or "a speaking photo"
     wa_text = quote(f"Listen to {label} on Adhoori: {share_url}")
     return {

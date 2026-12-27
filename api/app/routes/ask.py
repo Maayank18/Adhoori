@@ -10,7 +10,7 @@ from app.security import public_media_url
 from app.services import sarvam
 from app.services.pipeline import process_story
 from app.services.sarvam import speak_narration, translate_text
-from app.storage import check_audio, get_storage
+from app.storage import check_audio, get_storage, safe_audio_ext
 
 router = APIRouter()
 
@@ -178,9 +178,7 @@ async def save_consent(
     if file is not None:
         data = await file.read()
         check_audio(len(data))
-        suffix = "webm"
-        if file.filename and "." in file.filename:
-            suffix = file.filename.rsplit(".", 1)[-1][:8]
+        suffix = safe_audio_ext(file.filename)
         path = f"{story['family_id']}/{story['id']}/consent-{secrets.token_hex(8)}.{suffix}"
         get_storage().save(path, data)
         # Sarvam Prism spoken consent double-check (safety net: never overrides explicit refusal).
@@ -224,9 +222,7 @@ async def upload_answer(token: str, background: BackgroundTasks, file: UploadFil
         raise AppError("conflict", "This question already has an answer.", 409)
     data = await file.read()
     check_audio(len(data))
-    suffix = "webm"
-    if file.filename and "." in file.filename:
-        suffix = file.filename.rsplit(".", 1)[-1][:8]
+    suffix = safe_audio_ext(file.filename)
     path = f"{story['family_id']}/{story['id']}/original-{secrets.token_hex(8)}.{suffix}"
     get_storage().save(path, data)
     db = get_db()
