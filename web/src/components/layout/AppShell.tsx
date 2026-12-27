@@ -41,6 +41,17 @@ function UniverseIcon({ className = 'h-4 w-4' }: { className?: string }) {
   )
 }
 
+function HeirloomIcon({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+      <path d="M14 2v6h6" />
+      <path d="M8 13h8" />
+      <path d="M8 17h5" />
+    </svg>
+  )
+}
+
 function PlusIcon({ className = 'h-4 w-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
@@ -74,6 +85,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
   const isHome = pathname === '/home'
   const isAangan = pathname.startsWith('/aangan')
   const isUniverse = pathname.startsWith('/universe')
+  const isHeirlooms = pathname.startsWith('/heirlooms')
   const isShare = pathname.startsWith('/share-memory')
   const isAlerts = pathname.startsWith('/notifications')
   const isAccount = pathname.startsWith('/account')
@@ -104,6 +116,13 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
       hint: 'Swipe through speaking photos and voices',
       active: isUniverse,
       Icon: UniverseIcon,
+    },
+    {
+      to: '/heirlooms',
+      label: 'Heirlooms',
+      hint: 'Scan old letters, wedding cards & album notes (Document AI)',
+      active: isHeirlooms,
+      Icon: HeirloomIcon,
     },
   ]
 
@@ -149,7 +168,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
                 to={to}
                 title={hint}
                 aria-current={active ? 'page' : undefined}
-                className="relative inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold leading-none transition-colors lg:px-4"
+                className="relative inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold leading-none transition-colors lg:px-3.5"
                 style={{
                   color: active ? '#0E0F22' : 'rgba(246,239,226,0.78)',
                 }}
@@ -284,11 +303,12 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
         aria-label="Primary"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-[#F6EFE2]/12 bg-[#0D0E20]/95 px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-1.5 backdrop-blur-xl md:hidden"
       >
-        <div className="grid grid-cols-4 gap-1.5">
+        <div className="grid grid-cols-5 gap-1">
           {[
             { to: '/home', label: 'Home', active: isHome, Icon: HomeIcon, accent: false },
             { to: '/aangan', label: 'Aangan', active: isAangan, Icon: AanganIcon, accent: false },
             { to: '/universe', label: 'Universe', active: isUniverse, Icon: UniverseIcon, accent: false },
+            { to: '/heirlooms', label: 'Letters', active: isHeirlooms, Icon: HeirloomIcon, accent: false },
             { to: '/share-memory', label: 'New', active: isShare, Icon: PlusIcon, accent: true },
           ].map(({ to, label, active, Icon, accent }) => (
             <Link
