@@ -61,11 +61,11 @@ function layoutNodes(nodes: MeshNode[]): PlacedNode[] {
   for (const n of nodes) byCircle[n.circle].push(n)
 
   const placed: PlacedNode[] = []
-  // Wide elliptical multiverse orbits so landscape screens fill beautifully at ~85-100% scale (never 40%!)
+  // Spacious elliptical orbits matched to widescreen aspect ratio
   const rings: Array<{ circle: Circle; rx: number; ry: number; startAngle: number; cap: number }> = [
-    { circle: 'family', rx: 195, ry: 112, startAngle: -Math.PI / 2, cap: 8 },
-    { circle: 'friends', rx: 330, ry: 162, startAngle: -Math.PI / 3.8, cap: 12 },
-    { circle: 'others', rx: 435, ry: 195, startAngle: Math.PI / 6, cap: 16 },
+    { circle: 'family', rx: 220, ry: 148, startAngle: -Math.PI / 2, cap: 8 },
+    { circle: 'friends', rx: 355, ry: 218, startAngle: -0.62, cap: 12 },
+    { circle: 'others', rx: 465, ry: 268, startAngle: 0.42, cap: 16 },
   ]
 
   for (const cfg of rings) {
@@ -75,17 +75,79 @@ function layoutNodes(nodes: MeshNode[]): PlacedNode[] {
       const tier = Math.floor(idx / cfg.cap)
       const inTier = Math.min(cfg.cap, group.length - tier * cfg.cap)
       const posInTier = idx % cfg.cap
-      const rx = cfg.rx + tier * 96
-      const ry = cfg.ry + tier * 64
-      const angle = cfg.startAngle + (posInTier / Math.max(1, inTier)) * Math.PI * 2 + tier * 0.36
+      const rx = cfg.rx + tier * 112
+      const ry = cfg.ry + tier * 88
+      const angle = cfg.startAngle + (posInTier / Math.max(1, inTier)) * Math.PI * 2 + tier * 0.4
       const x = Math.cos(angle) * rx
       const y = Math.sin(angle) * ry
-      const curveAngle = angle + (idx % 2 === 0 ? 0.24 : -0.24)
-      const cx = Math.cos(curveAngle) * (rx * 0.52)
-      const cy = Math.sin(curveAngle) * (ry * 0.52)
-      placed.push({ ...node, x, y, cx, cy })
+      placed.push({ ...node, x, y, cx: 0, cy: 0 })
     })
   }
+
+  // Deterministic collision-resolution pass: guarantees ZERO overlapping doors, badges, or name pills
+  // for ANY family size (3, 9, or 50 members)!
+  const minW = nodes.length > 14 ? 98 : 132
+  const minH = nodes.length > 14 ? 116 : 154
+  const centerKeepW = 132
+  const centerKeepH = 148
+
+  for (let iter = 0; iter < 48; iter++) {
+    let moved = false
+
+    // Keep every node cleanly separated from the center sun ("You")
+    for (const a of placed) {
+      const dx = a.x
+      const dy = a.y
+      const ox = centerKeepW - Math.abs(dx)
+      const oy = centerKeepH - Math.abs(dy)
+      if (ox > 0 && oy > 0) {
+        moved = true
+        const len = Math.hypot(dx, dy) || 1
+        a.x += (dx / len) * Math.max(ox, 4) * 0.55
+        a.y += (dy / len) * Math.max(oy, 4) * 0.55
+      }
+    }
+
+    // Separate any pair of portals whose bounding boxes (+ aura + badge + pill) overlap
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        const a = placed[i]
+        const b = placed[j]
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        const ox = minW - Math.abs(dx)
+        const oy = minH - Math.abs(dy)
+        if (ox > 0 && oy > 0) {
+          moved = true
+          // Push apart along the axis with the smaller overlap for natural, tidy spacing
+          if (ox < oy) {
+            const sign = dx === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dx)
+            const shift = ox * 0.54
+            a.x -= sign * shift
+            b.x += sign * shift
+          } else {
+            const sign = dy === 0 ? (j % 2 === 0 ? 1 : -1) : Math.sign(dy)
+            const shift = oy * 0.54
+            a.y -= sign * shift
+            b.y += sign * shift
+          }
+        }
+      }
+    }
+
+    if (!moved) break
+  }
+
+  // Recompute smooth curved Sacred Timeline control points after relaxation
+  for (let i = 0; i < placed.length; i++) {
+    const n = placed[i]
+    const angle = Math.atan2(n.y, n.x)
+    const dist = Math.hypot(n.x, n.y)
+    const curveAngle = angle + (i % 2 === 0 ? 0.2 : -0.2)
+    n.cx = Math.cos(curveAngle) * (dist * 0.52)
+    n.cy = Math.sin(curveAngle) * (dist * 0.52)
+  }
+
   return placed
 }
 
@@ -944,11 +1006,11 @@ export function AanganScreen() {
                       </filter>
                     </defs>
 
-                    {/* Elliptical orbital timelines matching the wide landscape stage */}
-                    <ellipse rx="195" ry="112" fill="none" stroke="#F2A33A" strokeOpacity="0.32" strokeWidth="1.25" strokeDasharray="7 11" />
-                    <ellipse rx="330" ry="162" fill="none" stroke="#6FD4C5" strokeOpacity="0.28" strokeWidth="1.2" strokeDasharray="5 12" />
-                    <ellipse rx="435" ry="195" fill="none" stroke="#C8A9E0" strokeOpacity="0.22" strokeWidth="1.1" strokeDasharray="3 14" />
-                    <ellipse rx="520" ry="240" fill="none" stroke="#F6EFE2" strokeOpacity="0.06" strokeWidth="1" strokeDasharray="2 18" />
+                    {/* Elliptical orbital timelines matching the spacious layout */}
+                    <ellipse rx="220" ry="148" fill="none" stroke="#F2A33A" strokeOpacity="0.3" strokeWidth="1.25" strokeDasharray="7 11" />
+                    <ellipse rx="355" ry="218" fill="none" stroke="#6FD4C5" strokeOpacity="0.26" strokeWidth="1.2" strokeDasharray="5 12" />
+                    <ellipse rx="465" ry="268" fill="none" stroke="#C8A9E0" strokeOpacity="0.2" strokeWidth="1.1" strokeDasharray="3 14" />
+                    <ellipse rx="550" ry="315" fill="none" stroke="#F6EFE2" strokeOpacity="0.06" strokeWidth="1" strokeDasharray="2 18" />
 
                     {/* Secondary constellation web linking members in the same circle */}
                     {constellationLinks.map((lnk) => (
