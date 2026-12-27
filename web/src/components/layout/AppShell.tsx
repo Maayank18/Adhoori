@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useSession } from '../../store/session'
 import { useUniverseMode } from '../../store/universeMode'
 import { AdhooriLogo } from '../cinema/AdhooriLogo'
@@ -81,24 +81,10 @@ function SettingsIcon({ className = 'h-[18px] w-[18px]' }: { className?: string 
 
 export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props) {
   const { pathname } = useLocation()
-  const navigate = useNavigate()
   const reduce = useReducedMotion()
   const setLastView = useSession((s) => s.setLastView)
-  const token = useSession((s) => s.token)
   const mode = useUniverseMode((s) => s.mode)
-  const startWarp = useUniverseMode((s) => s.startWarp)
   const isDemo = mode === 'demo'
-
-  const toggleUniverseMode = () => {
-    const target = isDemo ? 'live' : 'demo'
-    startWarp(target, () => {
-      if (target === 'live' && !token) {
-        navigate('/?landing=1')
-      } else if (pathname.startsWith('/memory/') || pathname.startsWith('/aangan/')) {
-        navigate('/aangan')
-      }
-    })
-  }
   const isHome = pathname === '/home'
   const isAangan = pathname.startsWith('/aangan')
   const isUniverse = pathname.startsWith('/universe')
@@ -203,31 +189,8 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
             ))}
           </nav>
 
-          {/* Right: World Switch Toggle (My World ⇄ Demo) + Create + Notifications + Account */}
+          {/* Right: Create + Notifications + Account */}
           <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={toggleUniverseMode}
-              title={isDemo ? 'Switch back to your private live Aangan' : 'Explore pre-seeded Garg Parivaar Demo Universe'}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12px] font-bold leading-none transition-all"
-              style={{
-                borderColor: isDemo ? 'rgba(111,212,197,0.65)' : 'rgba(246,239,226,0.18)',
-                backgroundColor: isDemo ? 'rgba(111,212,197,0.16)' : 'rgba(27,28,58,0.65)',
-                color: isDemo ? '#8DE6D8' : 'rgba(246,239,226,0.86)',
-                boxShadow: isDemo ? '0 0 18px rgba(111,212,197,0.22)' : 'none',
-              }}
-            >
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{
-                  backgroundColor: isDemo ? '#6FD4C5' : '#F2A33A',
-                  boxShadow: isDemo ? '0 0 8px #6FD4C5' : '0 0 8px #F2A33A',
-                }}
-              />
-              <span>{isDemo ? 'Demo' : 'My World'}</span>
-              <span className="hidden text-[#F6EFE2]/45 xl:inline">⇄</span>
-            </button>
-
             <Link
               to="/share-memory"
               title="Upload a photo and record a speaking memory"
@@ -296,22 +259,6 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
             <AdhooriLogo size="sm" />
           </Link>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={toggleUniverseMode}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-bold"
-              style={{
-                borderColor: isDemo ? 'rgba(111,212,197,0.6)' : 'rgba(246,239,226,0.18)',
-                backgroundColor: isDemo ? 'rgba(111,212,197,0.16)' : 'rgba(27,28,58,0.65)',
-                color: isDemo ? '#8DE6D8' : 'rgba(246,239,226,0.88)',
-              }}
-            >
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: isDemo ? '#6FD4C5' : '#F2A33A' }}
-              />
-              {isDemo ? 'Demo' : 'Live'}
-            </button>
             <Link
               to="/notifications"
               aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
@@ -354,14 +301,15 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
         <div className="border-b border-[#6FD4C5]/25 bg-[#0D2326]/90 px-4 py-1.5 text-center text-[11px] font-semibold text-[#A7EFE4]">
           <span>Exploring </span>
           <strong className="text-[#F6EFE2]">Demo Universe · Garg Parivaar</strong>
-          <span className="hidden sm:inline"> — pre-seeded photos, real Sarvam voices &amp; wedding card. </span>
-          <button
-            type="button"
-            onClick={toggleUniverseMode}
-            className="ml-2 underline decoration-[#6FD4C5]/70 underline-offset-2 hover:text-[#F6EFE2]"
-          >
-            Switch to My Universe
-          </button>
+          <span className="hidden sm:inline"> — pre-seeded photos, real Sarvam voices &amp; wedding card.</span>
+          {!isHome && (
+            <Link
+              to="/home"
+              className="ml-2 underline decoration-[#6FD4C5]/70 underline-offset-2 hover:text-[#F6EFE2]"
+            >
+              Switch on Home
+            </Link>
+          )}
         </div>
       )}
 

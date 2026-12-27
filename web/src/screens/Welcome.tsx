@@ -43,7 +43,7 @@ export function Welcome() {
 
   const enterDemoUniverse = () => {
     stopTrailer()
-    startWarp('demo', () => navigate('/aangan'))
+    startWarp('demo', () => navigate('/home'))
   }
 
   const showLanding = searchParams.get('landing') === '1'
@@ -684,14 +684,6 @@ export function Welcome() {
             >
               Sample
             </Link>
-            <button
-              type="button"
-              onClick={enterDemoUniverse}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#6FD4C5]/45 bg-[#6FD4C5]/10 px-3 text-[12px] font-bold text-[#8DE6D8] transition-colors hover:bg-[#6FD4C5]/20"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#6FD4C5] shadow-[0_0_8px_#6FD4C5]" />
-              Demo Universe
-            </button>
             <span aria-hidden="true" className="mx-1 h-4 w-px bg-[#F6EFE2]/14" />
             {isSignedIn ? (
               <>
