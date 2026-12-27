@@ -10,7 +10,25 @@ import { Projector } from '../components/cinema/Projector'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { useSession } from '../store/session'
 
-const WAVE_BARS = [0.35, 0.72, 0.55, 0.94, 0.6, 0.85, 0.42, 0.78, 0.5, 0.9, 0.64, 0.4]
+// Real loudness peaks extracted from /nani-demo.wav (13.28s, Sarvam Bulbul v4 Flash)
+const DEMO_AUDIO_SRC = '/nani-demo.wav'
+const DEMO_DURATION_S = 13.28
+const WAVE_BARS = [
+  0.91, 0.35, 0.56, 0.96, 0.57, 0.73, 0.8, 0.88, 0.64, 0.53, 0.63, 0.12,
+  0.81, 0.84, 0.65, 0.52, 0.69, 0.77, 0.68, 0.49, 0.5, 1.0, 0.8, 0.59,
+  0.96, 0.55, 0.75, 0.68, 0.2, 0.93, 0.77, 0.72, 0.78, 0.98, 0.69, 0.42,
+]
+const DEMO_CUES = [
+  { start: 0, end: 4.1, hi: '“बेटा, इस तस्वीर में देख… ये तेरी माँ की शादी की शाम थी।”', en: 'Beta, look at this photo… it was your mother’s wedding evening.' },
+  { start: 4.1, end: 7.4, hi: '“घर भर में गेंदे के फूल और दीयों की रौशनी थी।”', en: 'Marigolds and glowing lamps filled the entire house.' },
+  { start: 7.4, end: 10.3, hi: '“मैं दरवाज़े पर खड़ी बारात का इंतज़ार कर रही थी…”', en: 'I stood at the doorway, waiting for the baraat…' },
+  { start: 10.3, end: 14.0, hi: '“तभी अचानक पीछे से किसी ने मेरा नाम पुकारा।”', en: 'Just then, someone behind me suddenly called my name.' },
+]
+
+function fmtTime(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec))
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`
+}
 
 export function Welcome() {
   const navigate = useNavigate()
@@ -30,6 +48,9 @@ export function Welcome() {
   const [pairCodeInput, setPairCodeInput] = useState('')
   const [trailerScene, setTrailerScene] = useState<0 | 1 | 2 | 3>(0)
   const [splitPct, setSplitPct] = useState(52)
+  const [demoTime, setDemoTime] = useState(0)
+  const [demoDuration, setDemoDuration] = useState(DEMO_DURATION_S)
+  const [demoPaused, setDemoPaused] = useState(false)
 
   const [familyName, setFamilyName] = useState('')
   const [memberName, setMemberName] = useState('')
@@ -38,6 +59,7 @@ export function Welcome() {
   const [busy, setBusy] = useState(false)
 
   const trailerAudioRef = useRef<HTMLAudioElement | null>(null)
+  const curtainTimerRef = useRef<number | null>(null)
 
   // Smooth GPU-only 3D tilt for the centerpiece Split-Time Living Plate
   const plateX = useMotionValue(0)
@@ -57,46 +79,85 @@ export function Welcome() {
     }
   }, [token, showLanding, homePath, navigate])
 
-  // Cleanup any playing trailer audio on unmount
+  // Cleanup any playing trailer audio & timers on unmount
   useEffect(() => {
     return () => {
       trailerAudioRef.current?.pause()
       trailerAudioRef.current = null
+      if (curtainTimerRef.current) window.clearTimeout(curtainTimerRef.current)
     }
   }, [])
 
-  // Trailer sequence (strictly triggered after explicit user tap — never autoplay!)
-  useEffect(() => {
-    if (trailerScene === 0 || trailerScene === 3) return
-    const delays: Record<number, number> = { 1: reduce ? 350 : 1200, 2: reduce ? 600 : 4200 }
-    const timer = window.setTimeout(() => {
-      setTrailerScene((prev) => (prev < 3 ? ((prev + 1) as 1 | 2 | 3) : 3))
-    }, delays[trailerScene] || 1400)
-    return () => window.clearTimeout(timer)
-  }, [trailerScene, reduce])
-
   const startTrailer = () => {
+    if (curtainTimerRef.current) {
+      window.clearTimeout(curtainTimerRef.current)
+      curtainTimerRef.current = null
+    }
+    const existing = trailerAudioRef.current
+    if (existing && trailerScene === 1 && existing.paused) {
+      setDemoPaused(false)
+      void existing.play().catch(() => undefined)
+      return
+    }
+    if (existing && trailerScene === 1 && !existing.paused) {
+      existing.pause()
+      setDemoPaused(true)
+      return
+    }
+
+    existing?.pause()
+    const audio = new Audio(DEMO_AUDIO_SRC)
+    audio.preload = 'auto'
+    trailerAudioRef.current = audio
+    setDemoTime(0)
+    setDemoPaused(false)
     setTrailerScene(1)
-    setSplitPct(100)
-    // Best-effort real sample audio playback triggered strictly by user tap.
-    api<{ part1_url?: string }>('/sample')
-      .then((res) => {
-        if (!res?.part1_url) return
-        trailerAudioRef.current?.pause()
-        const audio = new Audio(res.part1_url)
-        trailerAudioRef.current = audio
-        audio.onended = () => setTrailerScene(3)
-        void audio.play().catch(() => undefined)
-      })
-      .catch(() => undefined)
+    setSplitPct(0) // Reveal full warm living color as Nani speaks!
+
+    audio.onloadedmetadata = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) setDemoDuration(audio.duration)
+    }
+    audio.ontimeupdate = () => {
+      setDemoTime(audio.currentTime)
+    }
+    audio.onended = () => {
+      setDemoPaused(false)
+      setTrailerScene(2) // Dramatic silence moment on the cliffhanger line
+      curtainTimerRef.current = window.setTimeout(() => {
+        setTrailerScene(3)
+      }, reduce ? 350 : 1200)
+    }
+    audio.onerror = () => {
+      // Graceful fallback if audio cannot load
+      setTrailerScene(2)
+      curtainTimerRef.current = window.setTimeout(() => setTrailerScene(3), 1800)
+    }
+    void audio.play().catch(() => {
+      // Keep subtitle demo running cleanly if browser blocks playback
+      setDemoPaused(true)
+    })
   }
 
   const stopTrailer = () => {
+    if (curtainTimerRef.current) {
+      window.clearTimeout(curtainTimerRef.current)
+      curtainTimerRef.current = null
+    }
     trailerAudioRef.current?.pause()
     trailerAudioRef.current = null
+    setDemoTime(0)
+    setDemoPaused(false)
     setTrailerScene(0)
     setSplitPct(52)
   }
+
+  const activeCue =
+    trailerScene === 1
+      ? DEMO_CUES.find((c) => demoTime >= c.start && demoTime < c.end) || DEMO_CUES[DEMO_CUES.length - 1]
+      : trailerScene === 2
+        ? DEMO_CUES[DEMO_CUES.length - 1]
+        : null
+  const demoProgress = demoDuration > 0 ? Math.min(1, demoTime / demoDuration) : 0
 
   const onPlateMove = (e: MouseEvent<HTMLDivElement>) => {
     if (reduce) return
@@ -501,13 +562,14 @@ export function Welcome() {
 
             <button
               type="button"
-              onClick={() => (trailerScene > 0 ? stopTrailer() : startTrailer())}
+              onClick={startTrailer}
               className="group inline-flex h-[54px] shrink-0 items-center justify-center gap-2.5 rounded-full border border-[#F6EFE2]/24 bg-[#161730]/65 px-6 text-[15px] font-semibold text-[#F6EFE2] backdrop-blur-md transition-all hover:border-[#F2A33A]/65 hover:bg-[#1B1C3A]/85 active:scale-[0.98]"
             >
               <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F2A33A]/18 text-[#F6B95E] transition-transform group-hover:scale-105">
-                {trailerScene > 0 && trailerScene < 3 ? (
+                {trailerScene === 1 && !demoPaused ? (
                   <svg viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3" aria-hidden="true">
-                    <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                    <rect x="6" y="5" width="4" height="14" rx="1" />
+                    <rect x="14" y="5" width="4" height="14" rx="1" />
                   </svg>
                 ) : (
                   <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5 translate-x-[1px]" aria-hidden="true">
@@ -515,7 +577,13 @@ export function Welcome() {
                   </svg>
                 )}
               </span>
-              <span>{trailerScene > 0 && trailerScene < 3 ? 'Playing trailer…' : 'Play the trailer'}</span>
+              <span>
+                {trailerScene === 1 && !demoPaused
+                  ? 'Pause story'
+                  : trailerScene === 1 && demoPaused
+                    ? 'Resume story'
+                    : 'Play the trailer'}
+              </span>
             </button>
           </div>
 
@@ -589,10 +657,12 @@ export function Welcome() {
 
             {/* The Heirloom Brass-Trimmed 35mm Film Frame */}
             <div className="relative overflow-hidden rounded-[26px] border border-[#F2A33A]/35 bg-[#0C0D1C] p-1.5 shadow-[0_36px_90px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(246,239,226,0.16)]">
-              {/* Top sprocket & archival timecode header */}
-              <div className="flex items-center justify-between px-3 py-1.5 text-[9px] font-bold uppercase tracking-[0.26em] text-[#F6EFE2]/48">
+              {/* Top sprocket & archival timecode header (padded away from wax seal!) */}
+              <div className="flex items-center justify-between py-1.5 pl-3 pr-14 text-[9px] font-bold uppercase tracking-[0.24em] text-[#F6EFE2]/52">
                 <span>35mm · Reel 01</span>
-                <span className="text-[#F6B95E]/75">Half told · Interactive</span>
+                <span className="text-[#F6B95E]/82">
+                  {trailerScene === 1 && !demoPaused ? 'Speaking…' : 'Half told'}
+                </span>
               </div>
               <div className="film-sprockets mx-2 mb-1.5 opacity-55" />
 
@@ -644,47 +714,88 @@ export function Welcome() {
                   </>
                 )}
 
-                {/* Deep bottom gradient scrim for legible floating voice chip */}
+                {/* Deep bottom gradient scrim for legible subtitles & floating voice chip */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#090A18] via-[#090A18]/65 to-transparent"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#090A18] via-[#090A18]/72 to-transparent"
                 />
 
-                {/* Tactile Floating Voice Waveform Pill (tap to hear trailer!) */}
+                {/* Live synced Devanagari + English subtitle while Nani speaks */}
+                {activeCue && (
+                  <motion.div
+                    key={activeCue.hi}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.28 }}
+                    className="pointer-events-none absolute inset-x-4 bottom-[74px] z-20 text-center"
+                  >
+                    <p
+                      className="text-balance text-[15px] font-semibold leading-snug text-[#F6EFE2] sm:text-[17px]"
+                      style={{ textShadow: '0 2px 14px rgba(0,0,0,0.92)' }}
+                    >
+                      {activeCue.hi}
+                    </p>
+                    <p
+                      className="mt-1 text-[11px] italic text-[#F6B95E]/92 sm:text-xs"
+                      style={{ textShadow: '0 2px 10px rgba(0,0,0,0.9)' }}
+                    >
+                      {activeCue.en}
+                    </p>
+                  </motion.div>
+                )}
+
+                {/* Tactile Floating Voice Waveform Bar (real 36-bar peaks + live progress!) */}
                 <div className="absolute inset-x-3 bottom-3 z-20 flex items-center justify-between gap-2">
-                  {trailerScene === 2 ? (
-                    <motion.p
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="w-full rounded-xl border border-[#F2A33A]/30 bg-[#0E0F22]/85 px-3.5 py-2 text-center text-sm italic text-[#F6EFE2] backdrop-blur-md"
-                    >
-                      “…tabhi darwaze par koi aakar khada hua.”
-                    </motion.p>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => (trailerScene > 0 ? stopTrailer() : startTrailer())}
-                      className="group flex w-full items-center gap-3 rounded-2xl border border-[#F6EFE2]/18 bg-[#0E0F22]/80 px-3 py-2 text-left backdrop-blur-md transition-colors hover:border-[#F2A33A]/60"
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#F9BE62] to-[#E69329] text-[#0E0F22] shadow">
-                        <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5 translate-x-[1px]" aria-hidden="true">
+                  <button
+                    type="button"
+                    onClick={startTrailer}
+                    aria-label={trailerScene === 1 && !demoPaused ? 'Pause Nani’s story' : 'Play Nani’s story'}
+                    className="group flex w-full items-center gap-3 rounded-2xl border border-[#F6EFE2]/18 bg-[#0E0F22]/85 px-3 py-2 text-left backdrop-blur-md transition-colors hover:border-[#F2A33A]/65"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-[#F9BE62] to-[#E69329] text-[#0E0F22] shadow-[0_2px_12px_rgba(242,163,58,0.45)] transition-transform group-hover:scale-105">
+                      {trailerScene === 1 && !demoPaused ? (
+                        <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5" aria-hidden="true">
+                          <rect x="6" y="5" width="4" height="14" rx="1" />
+                          <rect x="14" y="5" width="4" height="14" rx="1" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 translate-x-[1px]" aria-hidden="true">
                           <path d="M7 5.5v13l11-6.5-11-6.5Z" />
                         </svg>
-                      </span>
-                      <div className="flex h-6 flex-1 items-center gap-[3px]" aria-hidden="true">
-                        {WAVE_BARS.map((h, i) => (
+                      )}
+                    </span>
+
+                    <div className="flex h-7 min-w-0 flex-1 items-center justify-between gap-[1px] sm:gap-[2px]" aria-hidden="true">
+                      {WAVE_BARS.map((h, i) => {
+                        const played = trailerScene >= 1 && i / WAVE_BARS.length <= demoProgress
+                        return (
                           <span
                             key={i}
-                            className="flex-1 rounded-full bg-[#F2A33A]/75 transition-opacity group-hover:bg-[#F9BE62]"
-                            style={{ height: `${Math.round(h * 100)}%`, opacity: trailerScene === 1 ? 1 : 0.65 }}
+                            className="w-[2px] rounded-full transition-colors duration-150 sm:w-[3px]"
+                            style={{
+                              height: `${Math.max(18, Math.round(h * 100))}%`,
+                              backgroundColor: played
+                                ? '#F9BE62'
+                                : trailerScene === 1
+                                  ? 'rgba(246,239,226,0.32)'
+                                  : 'rgba(242,163,58,0.48)',
+                            }}
                           />
-                        ))}
-                      </div>
-                      <span className="shrink-0 text-[11px] font-semibold text-[#F6EFE2]/82">
-                        Nani’s memory · 0:11
-                      </span>
-                    </button>
-                  )}
+                        )
+                      })}
+                    </div>
+
+                    <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold tabular-nums text-[#F6EFE2]/86">
+                      {trailerScene === 1 ? (
+                        `${fmtTime(demoTime)} / ${fmtTime(demoDuration)}`
+                      ) : (
+                        <>
+                          <span className="hidden sm:inline">Nani’s memory · </span>
+                          {fmtTime(demoDuration)}
+                        </>
+                      )}
+                    </span>
+                  </button>
                 </div>
               </div>
 
