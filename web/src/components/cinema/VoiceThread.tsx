@@ -21,6 +21,7 @@ export type ThreadReply = {
   text_content: string | null
   reaction: string | null
   audio_url: string | null
+  photo_url?: string | null
   peaks?: number[]
   duration_ms?: number
   language?: string
@@ -40,10 +41,13 @@ type Props = {
   onRefresh: () => void
   onReplyUpdate?: (replyId: string, tr: VoiceReplyTranslation) => void
   onLocalSend?: (reply: ThreadReply) => void
+  onPhotoClick?: (photoUrl: string, title?: string) => void
   maxSeconds?: number
+  doodle?: boolean
+  allowPhotos?: boolean
 }
 
-const REACTIONS = ['♥', '🥹', '🙏', '😂', '✨']
+const REACTIONS = ['♥', '🥹', '🙏', '😂', '✨', '📸']
 
 function fmtSec(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00'
@@ -70,7 +74,6 @@ function MiniWavePlayer({
 
   const bars = useMemo(() => {
     const raw = peaks && peaks.length >= 8 ? peaks : Array.from({ length: 28 }, (_, i) => 0.25 + ((i * 23) % 60) / 100)
-    // Downsample smoothly to 28 bars for compact chat bubbles
     const target = 28
     if (raw.length <= target) return raw
     const step = raw.length / target
@@ -125,9 +128,9 @@ function MiniWavePlayer({
         type="button"
         onClick={() => void toggle()}
         aria-label={playing ? 'Pause voice note' : 'Play voice note'}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-transform active:scale-95"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-md transition-transform active:scale-95"
         style={{
-          backgroundColor: isMine ? '#F2A33A' : 'rgba(246,239,226,0.92)',
+          backgroundColor: isMine ? '#F2A33A' : '#F6EFE2',
           color: '#0E0F22',
         }}
       >
@@ -166,19 +169,19 @@ function MiniWavePlayer({
               key={i}
               className="flex-1 rounded-full transition-colors"
               style={{
-                height: `${Math.max(20, Math.min(100, Math.round(peak * 100)))}%`,
+                height: `${Math.max(22, Math.min(100, Math.round(peak * 100)))}%`,
                 backgroundColor: active
                   ? '#F2A33A'
                   : isMine
-                    ? 'rgba(242,163,58,0.28)'
-                    : 'rgba(246,239,226,0.26)',
+                    ? 'rgba(242,163,58,0.3)'
+                    : 'rgba(246,239,226,0.28)',
               }}
             />
           )
         })}
       </div>
 
-      <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-[#F6EFE2]/70">
+      <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-[#F6EFE2]/72">
         {fmtSec(playing || current > 0 ? current : duration)}
       </span>
     </div>
@@ -189,12 +192,18 @@ function VoiceBubble({
   reply,
   isMine,
   token,
+  doodle,
+  idx,
   onTranslated,
+  onPhotoClick,
 }: {
   reply: ThreadReply
   isMine: boolean
   token: string | null
+  doodle: boolean
+  idx: number
   onTranslated: (replyId: string, tr: VoiceReplyTranslation) => void
+  onPhotoClick?: (photoUrl: string, title?: string) => void
 }) {
   const [localTr, setLocalTr] = useState<VoiceReplyTranslation | null>(reply.translated || null)
   const [showTranslated, setShowTranslated] = useState<boolean>(Boolean(reply.translated))
@@ -206,6 +215,7 @@ function VoiceBubble({
   const playSrc = useTrAudio ? activeTr!.audio_url! : reply.audio_url || ''
   const playPeaks = useTrAudio ? activeTr!.peaks : reply.peaks
   const canOfferTranslate = Boolean(!isMine && reply.kind === 'voice' && !reply.same_language && !activeTr)
+  const tilt = doodle ? (idx % 2 === 0 ? '-rotate-[0.45deg]' : 'rotate-[0.45deg]') : ''
 
   const requestTranslation = async () => {
     if (!token || trBusy) return
@@ -236,27 +246,77 @@ function VoiceBubble({
     }
   }
 
+  // Polaroid photo card inside doodle chat
+  if (reply.photo_url) {
+    return (
+      <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+        <div
+          className={`relative max-w-[270px] rounded-lg border-2 border-[#D8C7A5]/75 bg-[#F6EFE2] p-2.5 pb-3 text-[#231B15] shadow-[0_14px_34px_rgba(0,0,0,0.45)] transition-transform hover:rotate-0 ${
+            idx % 2 === 0 ? '-rotate-[1.5deg]' : 'rotate-[1.4deg]'
+          }`}
+        >
+          {/* Decorative washi tape strip */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-2.5 left-1/2 h-4 w-14 -translate-x-1/2 -rotate-2 rounded-xs bg-[#F2A33A]/75 opacity-85 shadow-sm"
+          />
+          <button
+            type="button"
+            onClick={() => onPhotoClick?.(reply.photo_url!, reply.text_content || undefined)}
+            className="block w-full overflow-hidden rounded border-0 bg-black p-0"
+          >
+            <img
+              src={reply.photo_url}
+              alt={reply.text_content || 'Shared moment'}
+              className="aspect-[4/3] w-full object-cover transition-transform duration-300 hover:scale-105"
+            />
+          </button>
+          <div className="mt-2 flex items-center justify-between gap-2 px-0.5">
+            <span className="text-[11px] font-bold text-[#4B3A2C]">
+              {isMine ? 'You' : reply.author_name}
+            </span>
+            {reply.audio_url && (
+              <span className="rounded-full bg-[#8E2F2A] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#F6EFE2]">
+                Voice attached
+              </span>
+            )}
+          </div>
+          {reply.text_content && (
+            <p className="mt-1 px-0.5 text-xs leading-snug text-[#34281E]">{reply.text_content}</p>
+          )}
+          {reply.audio_url && (
+            <div className="mt-2 rounded-xl bg-[#0E0F22] px-2.5 py-2">
+              <MiniWavePlayer src={playSrc} peaks={playPeaks} durationMs={reply.duration_ms} isMine={isMine} />
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
       <div
-        className="w-full max-w-[92%] rounded-2xl border px-3.5 py-2.5"
+        className={`relative w-full max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.28)] sm:max-w-[78%] ${tilt} ${
+          isMine ? 'rounded-br-sm' : 'rounded-bl-sm'
+        } ${doodle ? 'border-2 border-dashed' : 'border'}`}
         style={{
-          borderColor: isMine ? 'rgba(242,163,58,0.38)' : 'rgba(246,239,226,0.14)',
-          backgroundColor: isMine ? 'rgba(242,163,58,0.11)' : 'rgba(14,15,34,0.8)',
+          borderColor: isMine ? 'rgba(242,163,58,0.52)' : 'rgba(246,239,226,0.24)',
+          backgroundColor: isMine ? 'rgba(58,42,26,0.88)' : 'rgba(24,26,52,0.9)',
         }}
       >
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className={`text-[11px] font-bold ${isMine ? 'text-[#F6B95E]' : 'text-[#F6EFE2]/82'}`}>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className={`text-[11px] font-bold ${isMine ? 'text-[#F8C268]' : 'text-[#8DE6D8]'}`}>
             {isMine ? 'You' : reply.author_name}
           </span>
           {activeTr && showTranslated && (
             <span className="rounded-full border border-[#F2A33A]/40 bg-[#F2A33A]/15 px-2 py-0.5 text-[10px] font-semibold text-[#F6B95E]">
-              {activeTr.cloned ? `In ${reply.author_name}’s voice` : 'Translated text'}
+              {activeTr.cloned ? `In ${reply.author_name}’s voice` : 'Translated'}
             </span>
           )}
         </div>
 
-        {reply.kind === 'reaction' && <p className="text-2xl leading-none">{reply.reaction}</p>}
+        {reply.kind === 'reaction' && <p className="text-3xl leading-none">{reply.reaction}</p>}
 
         {reply.text_content && <p className="text-sm leading-relaxed text-[#F6EFE2]">{reply.text_content}</p>}
 
@@ -265,7 +325,7 @@ function VoiceBubble({
         )}
 
         {activeTr && showTranslated && activeTr.text && (
-          <p className="mt-2 rounded-xl bg-[#0E0F22]/65 px-2.5 py-1.5 text-xs leading-relaxed text-[#F6EFE2]/88">
+          <p className="mt-2 rounded-xl bg-[#0E0F22]/75 px-2.5 py-1.5 text-xs leading-relaxed text-[#F6EFE2]/88">
             {activeTr.text}
           </p>
         )}
@@ -274,14 +334,13 @@ function VoiceBubble({
           <p className="mt-1 text-[10px] text-[#F6EFE2]/55">{activeTr.note}</p>
         )}
 
-        {/* Language actions — only shown when relevant! */}
         {(canOfferTranslate || activeTr) && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {activeTr ? (
               <button
                 type="button"
                 onClick={() => setShowTranslated((prev) => !prev)}
-                className="rounded-full border border-[#F6EFE2]/18 bg-[#1B1C3A]/80 px-2.5 py-0.5 text-[11px] font-semibold text-[#F6EFE2]/82 transition-colors hover:border-[#F2A33A]/55"
+                className="rounded-full border border-[#F6EFE2]/18 bg-[#1B1C3A]/85 px-2.5 py-0.5 text-[11px] font-semibold text-[#F6EFE2]/85 transition-colors hover:border-[#F2A33A]/55"
               >
                 {showTranslated ? 'Play original' : activeTr.cloned ? 'Hear translated' : 'Show translation'}
               </button>
@@ -290,7 +349,7 @@ function VoiceBubble({
                 type="button"
                 disabled={trBusy}
                 onClick={() => void requestTranslation()}
-                className="rounded-full border border-[#F2A33A]/40 bg-[#F2A33A]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#F6B95E] transition-colors hover:bg-[#F2A33A]/20 disabled:opacity-50"
+                className="rounded-full border border-[#F2A33A]/45 bg-[#F2A33A]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#F6B95E] transition-colors hover:bg-[#F2A33A]/22 disabled:opacity-50"
               >
                 {trBusy
                   ? 'Translating…'
@@ -311,21 +370,25 @@ function VoiceBubble({
 export function VoiceThread({
   endpoint,
   replies,
-  title = 'Voice thread',
-  subtitle = 'Real voices back and forth — tap the mic to reply.',
-  emptyText = 'No notes yet. Send the first voice reply or reaction.',
+  title = 'Voice & photo notes',
+  subtitle = 'Share photos and voice notes — no clutter, just real moments.',
+  emptyText = 'Tap the mic or camera below to drop the first voice note or photo.',
   onRefresh,
   onReplyUpdate,
   onLocalSend,
+  onPhotoClick,
   maxSeconds = 35,
+  doodle = true,
+  allowPhotos = true,
 }: Props) {
   const token = useSession((s) => s.token)
   const myId = useSession((s) => s.memberId)
   const reduce = useReducedMotion()
   const recorder = useRecorder()
 
-  const [mode, setMode] = useState<'voice' | 'text'>('voice')
-  const [replyText, setReplyText] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const endRef = useRef<HTMLDivElement>(null)
+  const [pickedPhoto, setPickedPhoto] = useState<{ file: File; url: string } | null>(null)
   const [elapsed, setElapsed] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -334,7 +397,6 @@ export function VoiceThread({
     stopRef.current = recorder.stop
   }, [recorder.stop])
 
-  // Auto-timer + hard 35s cap so voice notes stay snappy & low-cost
   useEffect(() => {
     if (!recorder.recording) {
       setElapsed(0)
@@ -344,9 +406,7 @@ export function VoiceThread({
     const timer = window.setInterval(() => {
       const s = Math.floor((Date.now() - startedAt) / 1000)
       setElapsed(s)
-      if (s >= maxSeconds) {
-        stopRef.current()
-      }
+      if (s >= maxSeconds) stopRef.current()
     }, 250)
     return () => window.clearInterval(timer)
   }, [recorder.recording, maxSeconds])
@@ -381,260 +441,291 @@ export function VoiceThread({
     }
   }
 
-  const sendTextReply = async () => {
-    if (!replyText.trim()) return
-    if (onLocalSend) {
-      onLocalSend({
-        id: `demo-t-${Date.now()}`,
-        kind: 'text',
-        author_id: myId || 'demo-mayank',
-        author_name: 'You',
-        reaction: null,
-        text_content: replyText.trim(),
-        audio_url: null,
-        created_at: new Date().toISOString(),
-      })
-      setReplyText('')
-      return
-    }
-    if (!token || busy) return
-    setBusy(true)
-    setError(null)
-    try {
-      const form = new FormData()
-      form.append('kind', 'text')
-      form.append('text_content', replyText.trim())
-      await api(endpoint, { token, form })
-      setReplyText('')
-      onRefresh()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send note.')
-    } finally {
-      setBusy(false)
-    }
-  }
+  const sendPhotoAndOrVoice = async () => {
+    const hasPhoto = Boolean(pickedPhoto)
+    const hasVoice = Boolean(recorder.blob)
+    if (!hasPhoto && !hasVoice) return
 
-  const sendVoiceReply = async () => {
-    if (!recorder.blob) return
     if (onLocalSend) {
-      const localUrl = URL.createObjectURL(recorder.blob)
+      const audioUrl = recorder.blob ? URL.createObjectURL(recorder.blob) : null
       onLocalSend({
-        id: `demo-v-${Date.now()}`,
-        kind: 'voice',
+        id: `demo-m-${Date.now()}`,
+        kind: hasPhoto ? 'photo' : 'voice',
         author_id: myId || 'demo-mayank',
         author_name: 'You',
         reaction: null,
         text_content: null,
-        audio_url: localUrl,
+        photo_url: pickedPhoto?.url || null,
+        audio_url: audioUrl,
         duration_ms: elapsed * 1000,
         language: 'hi-IN',
         same_language: true,
         created_at: new Date().toISOString(),
       })
+      setPickedPhoto(null)
       recorder.reset()
+      window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 80)
       return
     }
+
     if (!token || busy) return
     setBusy(true)
     setError(null)
     try {
-      const form = new FormData()
-      form.append('kind', 'voice')
-      form.append('file', recorder.blob, 'reply.webm')
-      await api(endpoint, { token, form })
-      recorder.reset()
-      onRefresh()
+      if (hasPhoto && pickedPhoto) {
+        // Upload as a speaking photo memory in live mode so it's safely persisted!
+        const form = new FormData()
+        form.append('photo', pickedPhoto.file)
+        if (recorder.blob) form.append('audio', recorder.blob, 'reply.webm')
+        form.append('title', 'Shared moment')
+        form.append('kind', 'open')
+        form.append('visibility', 'all')
+        await api('/memories', { token, form })
+        setPickedPhoto(null)
+        recorder.reset()
+        onRefresh()
+      } else if (hasVoice && recorder.blob) {
+        const form = new FormData()
+        form.append('kind', 'voice')
+        form.append('file', recorder.blob, 'reply.webm')
+        await api(endpoint, { token, form })
+        recorder.reset()
+        onRefresh()
+      }
+      window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 80)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send voice note.')
+      setError(err instanceof Error ? err.message : 'Could not send right now.')
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <section className="flex flex-col gap-4 rounded-3xl border border-[#F6EFE2]/12 bg-[#161730]/88 p-5 shadow-[0_18px_40px_rgba(0,0,0,0.3)]">
-      <div>
-        <h2 className="display text-2xl text-[#F6EFE2]">{title}</h2>
-        <p className="mt-0.5 text-xs text-[#F6EFE2]/65">{subtitle}</p>
+    <section
+      className={`flex flex-col overflow-hidden rounded-[28px] border border-[#F2A33A]/28 shadow-[0_22px_60px_rgba(0,0,0,0.45)] ${
+        doodle ? 'doodle-bg' : 'bg-[#161730]/88'
+      }`}
+    >
+      {/* Header strip with subtle dashed notebook divider */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#F6EFE2]/18 bg-[#0E0F22]/70 px-5 py-3.5 backdrop-blur-sm">
+        <div>
+          <h2 className="display text-2xl leading-tight text-[#F6EFE2]">{title}</h2>
+          <p className="text-[11px] text-[#F6EFE2]/65">{subtitle}</p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F2A33A]/35 bg-[#F2A33A]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F8C268]">
+          Voice &amp; Photos Only
+        </span>
       </div>
 
-      {/* Quick reaction strip */}
-      <div className="flex flex-wrap gap-2">
-        {REACTIONS.map((emoji) => (
-          <button
-            key={emoji}
-            type="button"
-            disabled={busy}
-            onClick={() => void sendReaction(emoji)}
-            aria-label={`React with ${emoji}`}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F6EFE2]/16 bg-[#0E0F22]/75 text-base transition-transform hover:scale-105 hover:border-[#F2A33A]/60 active:scale-95"
-          >
-            {emoji}
-          </button>
-        ))}
-      </div>
-
-      {/* Voice letter timeline */}
-      <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+      {/* Scrapbook chat timeline */}
+      <div className="min-h-[260px] max-h-[460px] space-y-4 overflow-y-auto px-4 py-5 sm:px-6">
         {replies.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-[#F6EFE2]/14 bg-[#0E0F22]/45 px-4 py-5 text-center text-xs text-[#F6EFE2]/62">
-            {emptyText}
-          </p>
+          <div className="flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#F6EFE2]/16 bg-[#0E0F22]/45 px-6 py-12 text-center">
+            <svg
+              viewBox="0 0 80 48"
+              fill="none"
+              stroke="#F2A33A"
+              strokeOpacity="0.65"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="mb-3 h-10 w-16"
+              aria-hidden="true"
+            >
+              <rect x="6" y="10" width="28" height="24" rx="4" transform="rotate(-7 20 22)" />
+              <circle cx="20" cy="20" r="4" />
+              <path d="M44 26q6-12 12 0t12 0" />
+            </svg>
+            <p className="text-sm font-semibold text-[#F6EFE2]/82">{emptyText}</p>
+          </div>
         ) : (
-          replies.map((r) => (
+          replies.map((r, idx) => (
             <VoiceBubble
               key={r.id}
               reply={r}
+              idx={idx}
+              doodle={doodle}
               isMine={Boolean((myId && r.author_id === myId) || (onLocalSend && r.author_id === 'demo-mayank'))}
               token={token}
               onTranslated={(id, tr) => onReplyUpdate?.(id, tr)}
+              onPhotoClick={onPhotoClick}
             />
           ))
         )}
+        <div ref={endRef} />
       </div>
 
-      {error && <p className="rounded-xl bg-[#8E2F2A]/30 px-3 py-2 text-xs text-[#F6EFE2]">{error}</p>}
-
-      {recorder.error === 'denied' && (
-        <p className="rounded-xl bg-[#8E2F2A]/30 px-3 py-2 text-xs text-[#F6EFE2]">
-          Microphone access is blocked. Allow mic permission in your browser to send voice notes.
-        </p>
+      {/* Errors */}
+      {(error || recorder.error === 'denied') && (
+        <div className="px-4 pb-2">
+          <p className="rounded-xl bg-[#8E2F2A]/35 px-3 py-2 text-xs text-[#F6EFE2]">
+            {error || 'Microphone permission is blocked. Allow mic access to record voice notes.'}
+          </p>
+        </div>
       )}
 
-      {/* Voice-First Composer Dock */}
-      <div className="border-t border-[#F6EFE2]/12 pt-3.5">
-        {mode === 'voice' ? (
-          recorder.blob && recorder.url && !recorder.recording ? (
-            <div className="grid gap-2.5">
-              <div className="rounded-2xl border border-[#F2A33A]/38 bg-[#0E0F22]/85 px-3 py-2">
-                <MiniWavePlayer src={recorder.url} isMine />
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => recorder.reset()}
-                  className="inline-flex h-10 flex-1 items-center justify-center rounded-full border border-[#F6EFE2]/22 bg-[#0E0F22]/60 text-xs font-semibold text-[#F6EFE2]/82 hover:border-[#F6EFE2]/45"
-                >
-                  Discard
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void sendVoiceReply()}
-                  className="inline-flex h-10 flex-1 items-center justify-center rounded-full bg-gradient-to-b from-[#F9BE62] to-[#E69329] text-xs font-bold text-[#0E0F22] shadow transition-transform active:scale-95 disabled:opacity-55"
-                >
-                  {busy ? 'Sending…' : 'Send voice note'}
-                </button>
-              </div>
+      {/* Polaroid Photo Preview (if user attached a photo) */}
+      {pickedPhoto && (
+        <div className="mx-4 mb-2 flex items-center gap-3 rounded-2xl border-2 border-dashed border-[#F2A33A]/45 bg-[#0E0F22]/85 p-2.5">
+          <img
+            src={pickedPhoto.url}
+            alt="Attached preview"
+            className="h-16 w-16 shrink-0 -rotate-2 rounded-lg border-2 border-[#F6EFE2] object-cover"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-[#F8C268]">Photo ready to share</p>
+            <p className="text-[11px] text-[#F6EFE2]/65">
+              Tap the mic to speak over this photo — or send it right away.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPickedPhoto(null)}
+            className="rounded-full border border-[#F6EFE2]/20 px-2.5 py-1 text-[11px] text-[#F6EFE2]/75 hover:border-[#F2A33A]"
+          >
+            Remove
+          </button>
+        </div>
+      )}
+
+      {/* Sticker Reaction Row + Voice & Photo ONLY Composer Dock */}
+      <div className="border-t border-dashed border-[#F6EFE2]/18 bg-[#0D0E20]/88 px-4 py-3.5 backdrop-blur-md sm:px-5">
+        {/* Quick Doodle Sticker Reactions */}
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          {REACTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              disabled={busy}
+              onClick={() => void sendReaction(emoji)}
+              aria-label={`React with ${emoji}`}
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-[#F6EFE2]/22 bg-[#1B1C3A]/75 text-sm transition-transform hover:scale-110 hover:border-[#F2A33A] active:scale-95"
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+
+        {/* Recorded voice ready state */}
+        {recorder.blob && recorder.url && !recorder.recording ? (
+          <div className="grid gap-2.5">
+            <div className="rounded-2xl border border-[#F2A33A]/45 bg-[#121329] px-3 py-2">
+              <MiniWavePlayer src={recorder.url} isMine />
             </div>
-          ) : (
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="relative flex h-14 w-14 items-center justify-center">
-                  {recorder.recording && !reduce && (
-                    <motion.span
-                      aria-hidden="true"
-                      animate={{ scale: 1 + recorder.level * 0.55, opacity: 0.35 + recorder.level * 0.5 }}
-                      transition={{ duration: 0.08 }}
-                      className="pointer-events-none absolute inset-0 rounded-full bg-[#F2A33A]"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    aria-label={recorder.recording ? 'Stop recording voice note' : 'Record voice note'}
-                    onClick={() => {
-                      if (recorder.recording) recorder.stop()
-                      else {
-                        recorder.reset()
-                        void recorder.start()
-                      }
-                    }}
-                    className="relative z-10 flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition-transform active:scale-95"
-                    style={{
-                      background: recorder.recording
-                        ? 'linear-gradient(180deg, #D9534F 0%, #8E2F2A 100%)'
-                        : 'linear-gradient(180deg, #F9BE62 0%, #E69329 100%)',
-                      color: recorder.recording ? '#F6EFE2' : '#0E0F22',
-                    }}
-                  >
-                    {recorder.recording ? (
-                      <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4" aria-hidden="true">
-                        <rect x="6" y="6" width="12" height="12" rx="2" />
-                      </svg>
-                    ) : (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
-                        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                        <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                        <line x1="12" x2="12" y1="19" y2="22" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
-
-                <div className="leading-tight">
-                  <p className="text-sm font-semibold text-[#F6EFE2]">
-                    {recorder.recording ? 'Listening… tap to stop' : 'Tap to speak'}
-                  </p>
-                  <p className="mt-0.5 text-[11px] tabular-nums text-[#F6EFE2]/58">
-                    {recorder.recording ? `${fmtSec(elapsed)} / ${fmtSec(maxSeconds)}` : `Up to ${maxSeconds}s · Direct voice`}
-                  </p>
-                </div>
-              </div>
-
+            <div className="flex gap-2">
               <button
                 type="button"
-                aria-label="Switch to text reply"
-                title="Write a short note instead"
-                onClick={() => setMode('text')}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#F6EFE2]/16 bg-[#0E0F22]/70 text-[#F6EFE2]/75 transition-colors hover:border-[#F2A33A]/55 hover:text-[#F6B95E]"
+                onClick={() => recorder.reset()}
+                className="inline-flex h-11 flex-1 items-center justify-center rounded-full border border-[#F6EFE2]/22 bg-[#0E0F22]/70 text-xs font-semibold text-[#F6EFE2]/82"
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                  <rect x="2" y="5" width="20" height="14" rx="2" />
-                  <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
-                </svg>
+                Discard
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void sendPhotoAndOrVoice()}
+                className="inline-flex h-11 flex-1 items-center justify-center rounded-full bg-gradient-to-b from-[#F9BE62] to-[#E69329] text-xs font-bold text-[#0E0F22] shadow-lg active:scale-95 disabled:opacity-55"
+              >
+                {busy ? 'Sending…' : pickedPhoto ? 'Send photo + voice' : 'Send voice note'}
               </button>
             </div>
-          )
+          </div>
         ) : (
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void sendTextReply()
-            }}
-          >
-            <button
-              type="button"
-              aria-label="Switch back to voice reply"
-              title="Switch to voice reply"
-              onClick={() => setMode('voice')}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#F2A33A]/40 bg-[#F2A33A]/12 text-[#F6B95E]"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-              </svg>
-            </button>
-            <input
-              autoFocus
-              className="field-dark !py-2 !text-sm"
-              placeholder="Write a warm note…"
-              value={replyText}
-              onChange={(e) => setReplyText(e.target.value)}
-            />
-            <button
-              type="submit"
-              disabled={busy || !replyText.trim()}
-              className="inline-flex h-10 shrink-0 items-center justify-center rounded-full bg-[#F2A33A] px-4 text-xs font-bold text-[#0E0F22] disabled:opacity-50"
-            >
-              Send
-            </button>
-          </form>
-        )}
+          <div className="flex items-center justify-between gap-3">
+            {/* Hidden photo picker */}
+            {allowPhotos && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) setPickedPhoto({ file: f, url: URL.createObjectURL(f) })
+                    e.currentTarget.value = ''
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label="Attach photo"
+                  title="Share a photo Polaroid"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed border-[#8DE6D8]/50 bg-[#0D2326]/75 text-[#8DE6D8] transition-transform hover:scale-105 hover:border-[#8DE6D8] active:scale-95"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                    <circle cx="12" cy="13" r="4" />
+                  </svg>
+                </button>
+              </>
+            )}
 
-        <p className="mt-2.5 text-[10px] leading-relaxed text-[#F6EFE2]/48">
-          Direct voice notes play free with zero AI cost. Translated notes are saved once and replayed free.
-        </p>
+            {/* Central tactile Golden Mic button */}
+            <div className="flex flex-1 items-center gap-3 rounded-full border-2 border-dashed border-[#F2A33A]/35 bg-[#15162E]/85 px-2.5 py-1.5">
+              <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+                {recorder.recording && !reduce && (
+                  <motion.span
+                    aria-hidden="true"
+                    animate={{ scale: 1 + recorder.level * 0.55, opacity: 0.35 + recorder.level * 0.5 }}
+                    transition={{ duration: 0.08 }}
+                    className="pointer-events-none absolute inset-0 rounded-full bg-[#F2A33A]"
+                  />
+                )}
+                <button
+                  type="button"
+                  aria-label={recorder.recording ? 'Stop recording voice note' : 'Record voice note'}
+                  onClick={() => {
+                    if (recorder.recording) recorder.stop()
+                    else {
+                      recorder.reset()
+                      void recorder.start()
+                    }
+                  }}
+                  className="relative z-10 flex h-10 w-10 items-center justify-center rounded-full shadow-lg transition-transform active:scale-95"
+                  style={{
+                    background: recorder.recording
+                      ? 'linear-gradient(180deg, #D9534F 0%, #8E2F2A 100%)'
+                      : 'linear-gradient(180deg, #F9BE62 0%, #E69329 100%)',
+                    color: recorder.recording ? '#F6EFE2' : '#0E0F22',
+                  }}
+                >
+                  {recorder.recording ? (
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4" aria-hidden="true">
+                      <rect x="6" y="6" width="12" height="12" rx="2" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5" aria-hidden="true">
+                      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                      <line x1="12" x2="12" y1="19" y2="22" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+              <div className="min-w-0 flex-1 leading-tight">
+                <p className="truncate text-sm font-semibold text-[#F6EFE2]">
+                  {recorder.recording ? 'Listening… tap to stop' : pickedPhoto ? 'Add your voice to photo' : 'Tap to speak a voice note'}
+                </p>
+                <p className="text-[10px] tabular-nums text-[#F6EFE2]/55">
+                  {recorder.recording ? `${fmtSec(elapsed)} / ${fmtSec(maxSeconds)}` : `Direct voice · up to ${maxSeconds}s`}
+                </p>
+              </div>
+            </div>
+
+            {/* Instant Send button if only photo is attached */}
+            {pickedPhoto && !recorder.recording && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void sendPhotoAndOrVoice()}
+                className="inline-flex h-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-[#F9BE62] to-[#E69329] px-5 text-xs font-bold text-[#0E0F22] shadow-lg active:scale-95 disabled:opacity-55"
+              >
+                {busy ? '…' : 'Send'}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </section>
   )

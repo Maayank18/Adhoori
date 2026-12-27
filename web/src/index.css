@@ -371,6 +371,31 @@ button {
   animation: orbit-float 4.8s ease-in-out infinite;
 }
 
+@keyframes sling-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sling-ring {
+  animation: sling-spin 14s linear infinite;
+}
+
+.sling-ring-fast {
+  animation: sling-spin 7.5s linear infinite reverse;
+}
+
+.doodle-bg {
+  background-color: #121329;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(242, 163, 58, 0.08), transparent 42%),
+    radial-gradient(circle at 82% 84%, rgba(111, 212, 197, 0.07), transparent 44%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180' fill='none' stroke='%23F6EFE2' stroke-opacity='0.065' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 34c2-6 8-6 10 0 2-6 8-6 10 0 0 6-10 12-10 12S24 40 24 34Z'/%3E%3Cpath d='M120 22l4 9 10 1-7 7 2 10-9-5-9 5 2-10-7-7 10-1z'/%3E%3Cpath d='M78 86q8-12 16 0t16 0'/%3E%3Crect x='22' y='112' width='26' height='22' rx='3' transform='rotate(-8 35 123)'/%3E%3Ccircle cx='35' cy='121' r='4'/%3E%3Cpath d='M118 118l28-10-10 26-6-10z'/%3E%3Ccircle cx='82' cy='38' r='2'/%3E%3Ccircle cx='152' cy='80' r='2'/%3E%3Cpath d='M140 150c6-4 12-4 18 0'/%3E%3Cpath d='M68 152q6-8 12 0t12 0'/%3E%3C/svg%3E");
+}
+
 @media (max-width: 360px) {
   .screen {
     padding: 16px 12px 28px;
@@ -386,7 +411,9 @@ button {
   .star-twinkle,
   .door-pulse,
   .diya-flicker,
-  .orbit-float {
+  .orbit-float,
+  .sling-ring,
+  .sling-ring-fast {
     animation: none !important;
   }
   * {
