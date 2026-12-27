@@ -1,4 +1,3 @@
-import { motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
@@ -105,21 +104,12 @@ function SectionHeading({
 export function HomeScreen() {
   const token = useSession((s) => s.token)
   const clear = useSession((s) => s.clear)
-  const reduce = useReducedMotion()
   const isDemo = useUniverseMode((s) => s.mode === 'demo')
-  const startWarp = useUniverseMode((s) => s.startWarp)
   const demoHeardIds = useUniverseMode((s) => s.demoHeardIds)
   const demoUnlockedIds = useUniverseMode((s) => s.demoUnlockedIds)
   const navigate = useNavigate()
   const [data, setData] = useState<HomePayload | null>(null)
   const [error, setError] = useState<string | null>(null)
-
-  const switchUniverse = (target: 'live' | 'demo') => {
-    if ((target === 'demo') === isDemo) return
-    startWarp(target, () => {
-      if (target === 'live' && !token) navigate('/?landing=1')
-    })
-  }
 
   const load = useCallback(() => {
     if (isDemo) {
@@ -258,65 +248,10 @@ export function HomeScreen() {
             Stories waiting for your ear, and loved ones waiting for a call.
           </p>
         </div>
-        <div className="flex w-full shrink-0 flex-wrap items-center gap-2.5 md:w-auto md:flex-nowrap">
-          <div
-            role="group"
-            aria-label="Switch between My World and Demo Universe"
-            className="inline-flex h-[52px] shrink-0 items-center gap-1 rounded-full border border-[#F6EFE2]/15 bg-[#121329]/90 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-          >
-            {(
-              [
-                { id: 'live', label: 'My World', dot: '#F2A33A' },
-                { id: 'demo', label: 'Demo', dot: '#6FD4C5' },
-              ] as const
-            ).map((opt) => {
-              const active = (opt.id === 'demo') === isDemo
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => switchUniverse(opt.id)}
-                  className="relative inline-flex h-[42px] items-center gap-2 whitespace-nowrap rounded-full px-4 text-[13px] font-bold leading-none transition-colors"
-                  style={{
-                    color: active
-                      ? opt.id === 'demo'
-                        ? '#062024'
-                        : '#0E0F22'
-                      : 'rgba(246,239,226,0.72)',
-                  }}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId={reduce ? undefined : 'home-universe-toggle'}
-                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                      className="absolute inset-0 rounded-full"
-                      style={{
-                        background:
-                          opt.id === 'demo'
-                            ? 'linear-gradient(180deg, #8DE6D8 0%, #4FBDAE 100%)'
-                            : 'linear-gradient(180deg, #F9BE62 0%, #E69329 100%)',
-                        boxShadow:
-                          opt.id === 'demo'
-                            ? '0 2px 14px rgba(111,212,197,0.4)'
-                            : '0 2px 14px rgba(242,163,58,0.4)',
-                      }}
-                    />
-                  )}
-                  <span
-                    className="relative z-10 h-2 w-2 rounded-full"
-                    style={{
-                      backgroundColor: active ? (opt.id === 'demo' ? '#062024' : '#0E0F22') : opt.dot,
-                    }}
-                  />
-                  <span className="relative z-10">{opt.label}</span>
-                </button>
-              )
-            })}
-          </div>
+        <div className="flex w-full shrink-0 gap-2 md:w-auto">
           <TicketButton
             label="Share a memory"
-            className="!min-h-[52px] h-[52px] flex-1 shrink-0 whitespace-nowrap px-7 text-[15px] md:w-auto md:flex-none"
+            className="!min-h-[52px] h-[52px] whitespace-nowrap px-7 text-[15px] md:w-auto"
             onClick={() => navigate('/share-memory')}
           />
         </div>

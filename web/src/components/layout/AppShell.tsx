@@ -302,14 +302,12 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
           <span>Exploring </span>
           <strong className="text-[#F6EFE2]">Demo Universe · Garg Parivaar</strong>
           <span className="hidden sm:inline"> — pre-seeded photos, real Sarvam voices &amp; wedding card.</span>
-          {!isHome && (
-            <Link
-              to="/home"
-              className="ml-2 underline decoration-[#6FD4C5]/70 underline-offset-2 hover:text-[#F6EFE2]"
-            >
-              Switch on Home
-            </Link>
-          )}
+          <Link
+            to="/?landing=1"
+            className="ml-2 underline decoration-[#6FD4C5]/70 underline-offset-2 hover:text-[#F6EFE2]"
+          >
+            Switch on Landing
+          </Link>
         </div>
       )}
 

@@ -39,11 +39,16 @@ export function Welcome() {
   const token = useSession((s) => s.token)
   const lastView = useSession((s) => s.lastView)
   const setSession = useSession((s) => s.setSession)
+  const universeMode = useUniverseMode((s) => s.mode)
   const startWarp = useUniverseMode((s) => s.startWarp)
 
-  const enterDemoUniverse = () => {
+  const selectUniverse = (target: 'live' | 'demo') => {
     stopTrailer()
-    startWarp('demo', () => navigate('/home'))
+    if (target === 'demo') {
+      startWarp('demo', () => navigate('/aangan'))
+    } else if (universeMode === 'demo') {
+      startWarp('live')
+    }
   }
 
   const showLanding = searchParams.get('landing') === '1'
@@ -754,11 +759,70 @@ export function Welcome() {
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
           className="order-2 flex flex-col justify-center text-center md:order-1 md:col-span-6 md:text-left"
         >
-          <div className="mx-auto inline-flex w-fit items-center gap-2 rounded-full border border-[#F2A33A]/28 bg-[#F2A33A]/[0.08] px-3.5 py-1 backdrop-blur-sm md:mx-0">
-            <span className="diya-flicker h-1.5 w-1.5 rounded-full bg-[#F2A33A] shadow-[0_0_8px_#F2A33A]" />
-            <span className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#F6B95E]">
-              Living Aangan · Voice Cinema
-            </span>
+          {/* Exclusive Landing-Page World Switcher: My World ⇄ Demo Universe */}
+          <div className="mx-auto flex w-fit flex-wrap items-center justify-center gap-3 md:mx-0 md:justify-start">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#F2A33A]/28 bg-[#F2A33A]/[0.08] px-3.5 py-1 backdrop-blur-sm">
+              <span className="diya-flicker h-1.5 w-1.5 rounded-full bg-[#F2A33A] shadow-[0_0_8px_#F2A33A]" />
+              <span className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#F6B95E]">
+                Living Aangan · Voice Cinema
+              </span>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Switch between My World and Demo Universe"
+              className="inline-flex h-10 items-center gap-1 rounded-full border border-[#F6EFE2]/18 bg-[#101126]/90 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-md"
+            >
+              {(
+                [
+                  { id: 'live', label: 'My World', dot: '#F2A33A' },
+                  { id: 'demo', label: 'Demo Universe', dot: '#6FD4C5' },
+                ] as const
+              ).map((opt) => {
+                const active = opt.id === universeMode
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => selectUniverse(opt.id)}
+                    className="relative inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-bold leading-none transition-colors"
+                    style={{
+                      color: active
+                        ? opt.id === 'demo'
+                          ? '#062024'
+                          : '#0E0F22'
+                        : 'rgba(246,239,226,0.75)',
+                    }}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId={reduce ? undefined : 'landing-universe-toggle'}
+                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        className="absolute inset-0 rounded-full"
+                        style={{
+                          background:
+                            opt.id === 'demo'
+                              ? 'linear-gradient(180deg, #8DE6D8 0%, #4FBDAE 100%)'
+                              : 'linear-gradient(180deg, #F9BE62 0%, #E69329 100%)',
+                          boxShadow:
+                            opt.id === 'demo'
+                              ? '0 2px 14px rgba(111,212,197,0.45)'
+                              : '0 2px 14px rgba(242,163,58,0.45)',
+                        }}
+                      />
+                    )}
+                    <span
+                      className="relative z-10 h-1.5 w-1.5 rounded-full"
+                      style={{
+                        backgroundColor: active ? (opt.id === 'demo' ? '#062024' : '#0E0F22') : opt.dot,
+                      }}
+                    />
+                    <span className="relative z-10">{opt.label}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           <h1 className="display mt-5 text-balance text-[38px] leading-[1.06] tracking-[-0.01em] text-[#F6EFE2] sm:text-[46px] lg:text-[62px]">
@@ -815,17 +879,6 @@ export function Welcome() {
 
           {/* Quiet secondary utility links */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[13px] md:justify-start">
-            <button
-              type="button"
-              onClick={enterDemoUniverse}
-              className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 font-bold text-[#8DE6D8] transition-colors hover:text-[#C4F8F0]"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#6FD4C5] shadow-[0_0_8px_#6FD4C5]" />
-              <span>Try Demo Universe (no login)</span>
-            </button>
-            <span aria-hidden="true" className="text-[#F6EFE2]/22">
-              •
-            </span>
             <Link
               to="/sample"
               className="font-medium text-[#F6EFE2]/70 underline decoration-[#F6EFE2]/25 underline-offset-4 transition-colors hover:text-[#F6B95E] hover:decoration-[#F6B95E]/60"
