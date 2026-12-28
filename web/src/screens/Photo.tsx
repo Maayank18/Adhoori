@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { LANGUAGES } from '../app/i18n'
+import { LANGUAGES, languageDisplayName } from '../app/i18n'
 import { AskSheet } from '../components/AskSheet'
 import { FilmFrame } from '../components/cinema/FilmFrame'
 import { Sheet } from '../components/cinema/Sheet'
@@ -147,7 +147,7 @@ export function PhotoScreen() {
             <select className="field" value={language} onChange={(e) => setLanguage(e.target.value)}>
               {LANGUAGES.map((item) => (
                 <option key={item.code} value={item.code}>
-                  {item.label}
+                  {languageDisplayName(item.code)}
                 </option>
               ))}
             </select>

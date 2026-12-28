@@ -2,7 +2,7 @@ import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } fro
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { LANGUAGES } from '../app/i18n'
+import { LANGUAGES, languageDisplayName } from '../app/i18n'
 import { AdhooriLogo } from '../components/cinema/AdhooriLogo'
 import { Curtains } from '../components/cinema/Curtains'
 import { FilmFrame } from '../components/cinema/FilmFrame'
@@ -393,7 +393,7 @@ export function Welcome() {
                 >
                   {LANGUAGES.map((item) => (
                     <option key={item.code} value={item.code} className="bg-[#0E0F22] text-[#F6EFE2]">
-                      {item.label}
+                      {languageDisplayName(item.code)}
                     </option>
                   ))}
                 </select>
@@ -536,7 +536,7 @@ export function Welcome() {
                 <select className="field-dark mt-6 py-3.5 text-xl" value={language} onChange={(e) => setLanguage(e.target.value)}>
                   {LANGUAGES.map((item) => (
                     <option key={item.code} value={item.code} className="bg-[#0E0F22] text-[#F6EFE2]">
-                      {item.label}
+                      {languageDisplayName(item.code)}
                     </option>
                   ))}
                 </select>
@@ -598,7 +598,7 @@ export function Welcome() {
       <audio
         ref={trailerAudioRef}
         src={DEMO_AUDIO_SRC}
-        preload="auto"
+        preload="metadata"
         playsInline
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration

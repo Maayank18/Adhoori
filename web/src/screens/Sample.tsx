@@ -82,6 +82,12 @@ const STATIC_SAMPLE: Sample = {
   photo_url: '/sample-wedding.jpg',
 }
 
+const ORIGINAL_TA_PART1 =
+  'அன்று காலை வீடு முழுவதும் மல்லிகை வாசம். நான் பட்டுப் புடவை கட்டிக்கொண்டு வாசலில் காத்திருந்தேன். அப்போது மேளம் தொடங்கியது. எல்லோரும் சிரித்துக்கொண்டிருந்தார்கள். திடீரென்று வாசலில் யாரோ நின்றார்கள்.'
+const EN_PART1 =
+  'That morning the whole house smelled of jasmine. I wore a silk saree and waited at the doorway. The drums began, and everyone was laughing. Suddenly, someone stopped at the threshold.'
+const EN_PART2 = 'They held a small tin box in their hands. Inside was a letter written by my grandmother.'
+
 export function SampleScreen() {
   const reduce = useReducedMotion()
   const [sample, setSample] = useState<Sample>(STATIC_SAMPLE)
@@ -93,6 +99,7 @@ export function SampleScreen() {
   const [simSeconds, setSimSeconds] = useState(0)
   const [unlocked, setUnlocked] = useState(false)
   const [showOriginal, setShowOriginal] = useState(false)
+  const [showEnglish, setShowEnglish] = useState(false)
   const [showAudioNote, setShowAudioNote] = useState(false)
 
   useEffect(() => {
@@ -127,9 +134,23 @@ export function SampleScreen() {
     return () => window.clearInterval(timer)
   }, [simCalling])
 
-  const part1Sentences = useMemo(() => splitSentences(sample.transcript_part1 || ''), [sample.transcript_part1])
-  const part2Sentences = useMemo(() => splitSentences(sample.transcript_part2 || ''), [sample.transcript_part2])
-  const activeText = unlocked ? sample.transcript_part2 || '' : sample.transcript_part1 || ''
+  const part1Sentences = useMemo(
+    () => splitSentences(showOriginal ? ORIGINAL_TA_PART1 : showEnglish ? EN_PART1 : sample.transcript_part1 || ''),
+    [showOriginal, showEnglish, sample.transcript_part1],
+  )
+  const part2Sentences = useMemo(
+    () => splitSentences(showEnglish ? EN_PART2 : sample.transcript_part2 || ''),
+    [showEnglish, sample.transcript_part2],
+  )
+  const activeText = unlocked
+    ? showEnglish
+      ? EN_PART2
+      : sample.transcript_part2 || ''
+    : showOriginal
+      ? ORIGINAL_TA_PART1
+      : showEnglish
+        ? EN_PART1
+        : sample.transcript_part1 || ''
   const cues = useMemo(() => buildTimedCues(activeText, duration), [activeText, duration])
 
   const audioSrc =
@@ -195,7 +216,7 @@ export function SampleScreen() {
           </div>
         </div>
 
-        {/* Compact Status Row */}
+        {/* Compact Multilingual Cinema Bar */}
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <span className="translated-label">
             {showOriginal
@@ -206,6 +227,52 @@ export function SampleScreen() {
                   ? 'Hindi narration · Bulbul v4'
                   : 'Sample preview'}
           </span>
+          <div className="inline-flex items-center gap-1 rounded-full border border-[#F6EFE2]/16 bg-[#0E0F22]/75 p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setShowOriginal(false)
+                setShowEnglish(false)
+              }}
+              className="rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors"
+              style={{
+                backgroundColor: !showOriginal && !showEnglish ? '#F2A33A' : 'transparent',
+                color: !showOriginal && !showEnglish ? '#0E0F22' : 'rgba(246,239,226,0.78)',
+              }}
+            >
+              हिन्दी
+            </button>
+            {sample.original_url && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOriginal(true)
+                  setShowEnglish(false)
+                }}
+                className="rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors"
+                style={{
+                  backgroundColor: showOriginal ? '#F2A33A' : 'transparent',
+                  color: showOriginal ? '#0E0F22' : 'rgba(246,239,226,0.78)',
+                }}
+              >
+                தமிழ்
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowOriginal(false)
+                setShowEnglish(true)
+              }}
+              className="rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors"
+              style={{
+                backgroundColor: showEnglish ? '#F2A33A' : 'transparent',
+                color: showEnglish ? '#0E0F22' : 'rgba(246,239,226,0.78)',
+              }}
+            >
+              English
+            </button>
+          </div>
           {sample.using_real_audio === false && (
             <button
               type="button"
@@ -213,15 +280,6 @@ export function SampleScreen() {
               className="rounded-full border border-[#F6EFE2]/20 bg-[#1B1C3A]/80 px-2.5 py-1 text-[11px] font-semibold text-[#F6EFE2]/80"
             >
               {showAudioNote ? 'Hide note' : 'No voice? Why'}
-            </button>
-          )}
-          {sample.original_url && (
-            <button
-              type="button"
-              className="btn secondary !min-h-8 !px-3 !py-1 !text-xs"
-              onClick={() => setShowOriginal((prev) => !prev)}
-            >
-              {showOriginal ? 'Translated' : 'Original'}
             </button>
           )}
         </div>

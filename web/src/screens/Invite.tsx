@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { LANGUAGES } from '../app/i18n'
+import { LANGUAGES, languageDisplayName } from '../app/i18n'
 import { AdhooriLogo } from '../components/cinema/AdhooriLogo'
 import { FilmFrame } from '../components/cinema/FilmFrame'
 import { TicketButton } from '../components/cinema/TicketButton'
@@ -105,7 +105,7 @@ export function InviteScreen() {
                 <select className="field" value={language} onChange={(e) => setLanguage(e.target.value)}>
                   {LANGUAGES.map((l) => (
                     <option key={l.code} value={l.code}>
-                      {l.label}
+                      {languageDisplayName(l.code)}
                     </option>
                   ))}
                 </select>
