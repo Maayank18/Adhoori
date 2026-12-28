@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
 from pathlib import Path
@@ -153,7 +154,7 @@ async def create_memory(
         elif ct in {"image/heic", "image/heif"}:
             ext = "heic"
         p_path = f"{fid}/photos/{resolved_photo_id}.{ext}"
-        storage.save(p_path, img_bytes)
+        await asyncio.to_thread(storage.save, p_path, img_bytes)
         db.execute(
             "insert into photos (id, family_id, path, created_at) values (?, ?, ?, ?)",
             (resolved_photo_id, fid, p_path, utcnow()),
@@ -175,7 +176,7 @@ async def create_memory(
         check_audio(len(audio_bytes))
         suffix = safe_audio_ext(audio.filename)
         audio_path = f"{fid}/memories/{memory_id}/voice-{secrets.token_hex(8)}.{suffix}"
-        storage.save(audio_path, audio_bytes)
+        await asyncio.to_thread(storage.save, audio_path, audio_bytes)
 
         # Compute loudness peaks best-effort for waveform rendering.
         work_dir = settings.data_dir / "work" / f"mem-{memory_id}"
@@ -205,7 +206,7 @@ async def create_memory(
         c_bytes = await consent_file.read()
         check_audio(len(c_bytes))
         consent_path = f"{fid}/memories/{memory_id}/consent-{secrets.token_hex(8)}.webm"
-        storage.save(consent_path, c_bytes)
+        await asyncio.to_thread(storage.save, consent_path, c_bytes)
 
     story_id = None
     status = "READY"

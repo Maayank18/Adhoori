@@ -28,15 +28,19 @@ class Database:
         self._init()
 
     def connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, check_same_thread=False)
+        conn = sqlite3.connect(self.path, timeout=20.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA busy_timeout = 20000")
         return conn
 
     def _init(self) -> None:
         with _LOCK:
             conn = self.connect()
             try:
+                # WAL lets background scan/story writers and polling readers run without lock timeouts.
+                conn.execute("PRAGMA journal_mode = WAL")
+                conn.execute("PRAGMA synchronous = NORMAL")
                 conn.executescript(
                     """
                     create table if not exists families (

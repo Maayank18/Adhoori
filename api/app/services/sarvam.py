@@ -19,13 +19,39 @@ MAX_CLONE_TOTAL_CHARS = 3500
 MAX_TTS_CHARS = 500
 
 
-def _client():
+def _client(timeout_s: float = 45.0):
     settings = get_settings()
     if not settings.sarvam_api_key:
         raise AppError("missing_key", "SARVAM_API_KEY is not configured.", 500)
     from sarvamai import SarvamAI
 
-    return SarvamAI(api_subscription_key=settings.sarvam_api_key)
+    return SarvamAI(api_subscription_key=settings.sarvam_api_key, timeout=timeout_s)
+
+
+def _is_transient_ai_error(exc: Exception) -> bool:
+    name = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    return any(
+        tok in name or tok in msg
+        for tok in ("timeout", "timed out", "connecterror", "readerror", "remoteprotocol", "502", "503", "504")
+    )
+
+
+def _call_sarvam(fn, *, retries: int = 1, timeout_message: str = "Sarvam AI took too long to respond. Please try again."):
+    import time
+
+    for attempt in range(retries + 1):
+        try:
+            return fn()
+        except AppError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if _is_transient_ai_error(exc):
+                if attempt < retries:
+                    time.sleep(0.9 * (attempt + 1))
+                    continue
+                raise AppError("ai_timeout", timeout_message, 504) from exc
+            raise
 
 
 def transcribe_wav(
@@ -62,7 +88,7 @@ def transcribe_wav(
         dur_s = 1
     check_and_record("stt", units=dur_s, family_id=family_id)
 
-    client = _client()
+    client = _client(timeout_s=60.0)
     kwargs: dict[str, Any] = {
         "model": "saaras:v4",
         "mode": mode if mode in {"transcribe", "codemix", "translate", "verbatim", "translit"} else "codemix",
@@ -80,8 +106,12 @@ def transcribe_wav(
                 seen.add(t.lower())
         if cleaned:
             kwargs["keyterms"] = cleaned[:20]
-    with path.open("rb") as handle:
-        response = client.speech_to_text.transcribe(file=handle, **kwargs)
+
+    def _do_stt():
+        with path.open("rb") as handle:
+            return client.speech_to_text.transcribe(file=handle, **kwargs)
+
+    response = _call_sarvam(_do_stt, retries=1, timeout_message="Speech transcription timed out. Please try a shorter clip or retry.")
     words = []
     for word in response.words or []:
         words.append(
@@ -150,16 +180,20 @@ def translate_text(
                 protected = re.sub(re.escape(name), token, protected, flags=re.IGNORECASE)
                 placeholders[token] = name
 
-    client = _client()
+    client = _client(timeout_s=45.0)
     chunks = _chunk_text(protected, TRANSLATE_LIMIT)
     check_and_record("translate", units=len(protected), family_id=family_id)
     out: list[str] = []
     for chunk in chunks:
-        response = client.text.translate(
-            input=chunk,
-            source_language_code=source,
-            target_language_code=target,
-            model="sarvam-translate:v1",
+        response = _call_sarvam(
+            lambda c=chunk: client.text.translate(
+                input=c,
+                source_language_code=source,
+                target_language_code=target,
+                model="sarvam-translate:v1",
+            ),
+            retries=1,
+            timeout_message="Translation timed out. Please retry in a moment.",
         )
         out.append(response.translated_text)
     translated = " ".join(out).strip()
@@ -204,18 +238,22 @@ def choose_cut(sentences: list[dict[str, Any]], family_id: str | None = None) ->
             suspense=True,
             candidates=candidates[:3],
         )
-    client = _client()
+    client = _client(timeout_s=60.0)
     prompt = CUT_PROMPT + "\n\n" + numbered_sentences_prompt(sentences)
     last_error = "Cut model did not return JSON."
     for _ in range(2):
         check_and_record("llm_cut", units=1, family_id=family_id)
-        response = client.chat.completions_v2(
-            model="sarvam-105b",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.2,
-            reasoning_effort="low",
-            max_tokens=600,
-            response_format={"type": "json_object"},
+        response = _call_sarvam(
+            lambda: client.chat.completions_v2(
+                model="sarvam-105b",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.2,
+                reasoning_effort="low",
+                max_tokens=600,
+                response_format={"type": "json_object"},
+            ),
+            retries=0,
+            timeout_message="Story editing timed out. Please tap Try again.",
         )
         content = response.choices[0].message.content or ""
         try:
@@ -236,16 +274,20 @@ def speak_narration(text: str, language: str, dest: Path, family_id: str | None 
         return dest
     bounded = text.strip()[:MAX_TTS_CHARS]
     check_and_record("tts", units=len(bounded), family_id=family_id)
-    client = _client()
+    client = _client(timeout_s=45.0)
     speaker = _narrator_for(language)
-    response = client.text_to_speech.convert(
-        text=bounded,
-        language_code=language if language in _BULBUL_LANGS else "hi-IN",
-        model="bulbul:v4-flash",
-        speaker=speaker,
-        speech_sample_rate=16000,
-        output_audio_codec="wav",
-        enable_cached_responses=True,
+    response = _call_sarvam(
+        lambda: client.text_to_speech.convert(
+            text=bounded,
+            language_code=language if language in _BULBUL_LANGS else "hi-IN",
+            model="bulbul:v4-flash",
+            speaker=speaker,
+            speech_sample_rate=16000,
+            output_audio_codec="wav",
+            enable_cached_responses=True,
+        ),
+        retries=1,
+        timeout_message="Voice narration timed out. Please retry in a moment.",
     )
     dest.write_bytes(base64.b64decode(response.audios[0]))
     return dest
@@ -256,14 +298,22 @@ def create_voice(clip: Path, name: str, language: str, family_id: str | None = N
     if settings.mock_ai:
         return "svc-mock-voice"
     check_and_record("voice_create", units=1, family_id=family_id)
-    client = _client()
-    with clip.open("rb") as handle:
-        created = client.voice_cloning.create_voice(
-            file=handle,
-            name=name[:100],
-            language=language,
-            remove_background_noise=True,
-        )
+    client = _client(timeout_s=90.0)
+
+    def _do_create():
+        with clip.open("rb") as handle:
+            return client.voice_cloning.create_voice(
+                file=handle,
+                name=name[:100],
+                language=language,
+                remove_background_noise=True,
+            )
+
+    created = _call_sarvam(
+        _do_create,
+        retries=0,
+        timeout_message="Creating the voice profile timed out. Please retry in a moment.",
+    )
     return created.data.voice_id
 
 
@@ -277,15 +327,19 @@ def clone_speech(voice_id: str, text: str, language: str, dest: Path, family_id:
         return dest
     bounded = text.strip()[:MAX_CLONE_TOTAL_CHARS]
     check_and_record("voice_clone", units=len(bounded), family_id=family_id)
-    client = _client()
+    client = _client(timeout_s=90.0)
     chunks = _chunk_text(bounded, CLONE_LIMIT)
     parts: list[Path] = []
     for i, chunk in enumerate(chunks):
-        response = client.voice_cloning.convert(
-            voice_id=voice_id,
-            text=chunk,
-            language_code=language,
-            enable_qc=True,
+        response = _call_sarvam(
+            lambda c=chunk: client.voice_cloning.convert(
+                voice_id=voice_id,
+                text=c,
+                language_code=language,
+                enable_qc=True,
+            ),
+            retries=1,
+            timeout_message="Voice synthesis timed out. Please retry in a moment.",
         )
         part = dest.parent / f"{dest.stem}_{i}.wav"
         audio_b64 = getattr(response, "audio_b64", None) or getattr(response, "audio", None)
@@ -319,23 +373,27 @@ def understand_command(transcript: str, family_id: str | None = None) -> VoiceCo
             return VoiceCommandResult(action="ask_question", person="Nani")
         return VoiceCommandResult(action="play_story", person="Nani", topic="shaadi")
     check_and_record("llm_cmd", units=1, family_id=family_id)
-    client = _client()
-    response = client.chat.completions_v2(
-        model="sarvam-105b-conversations",
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "Return only JSON with action one of play_story, ask_question, "
-                    "call_person, open_courtyard. Optional person and topic. "
-                    "Never return a delete action."
-                ),
-            },
-            {"role": "user", "content": transcript},
-        ],
-        temperature=0.1,
-        max_tokens=256,
-        response_format={"type": "json_object"},
+    client = _client(timeout_s=35.0)
+    response = _call_sarvam(
+        lambda: client.chat.completions_v2(
+            model="sarvam-105b-conversations",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Return only JSON with action one of play_story, ask_question, "
+                        "call_person, open_courtyard. Optional person and topic. "
+                        "Never return a delete action."
+                    ),
+                },
+                {"role": "user", "content": transcript},
+            ],
+            temperature=0.1,
+            max_tokens=256,
+            response_format={"type": "json_object"},
+        ),
+        retries=1,
+        timeout_message="Voice command timed out. Please try again.",
     )
     data = json.loads(_extract_json(response.choices[0].message.content or "{}"))
     result = VoiceCommandResult.model_validate(data)
@@ -428,34 +486,38 @@ def evaluate_story_safety(transcript: str, family_id: str | None = None) -> dict
             "provider": "sarvam-prism-mock",
         }
     check_and_record("prism", units=1, family_id=family_id)
-    client = _client()
-    response = client.decisions.create(
-        model="sarvam-prism",
-        state=text[:12000],
-        questions={
-            "sensitive": {
-                "type": "noul",
-                "instructions": (
-                    "Does this family story involve death, bereavement, grief, serious illness, "
-                    "hospitalization, abuse, or violence where pausing on a cliffhanger would be insensitive?"
-                ),
-            },
-            "tone": {
-                "type": "choice",
-                "instructions": "What is the primary emotional tone of this family story?",
-                "criteria": {
-                    "lighthearted": "Warm, funny, playful, or cheerful memory.",
-                    "nostalgic": "Fond, reflective memory from the past.",
-                    "emotional": "Deeply heartfelt or moving personal moment.",
-                    "sensitive": "Painful, tragic, illness, death, or violence.",
+    client = _client(timeout_s=30.0)
+    response = _call_sarvam(
+        lambda: client.decisions.create(
+            model="sarvam-prism",
+            state=text[:12000],
+            questions={
+                "sensitive": {
+                    "type": "noul",
+                    "instructions": (
+                        "Does this family story involve death, bereavement, grief, serious illness, "
+                        "hospitalization, abuse, or violence where pausing on a cliffhanger would be insensitive?"
+                    ),
+                },
+                "tone": {
+                    "type": "choice",
+                    "instructions": "What is the primary emotional tone of this family story?",
+                    "criteria": {
+                        "lighthearted": "Warm, funny, playful, or cheerful memory.",
+                        "nostalgic": "Fond, reflective memory from the past.",
+                        "emotional": "Deeply heartfelt or moving personal moment.",
+                        "sensitive": "Painful, tragic, illness, death, or violence.",
+                    },
+                },
+                "suspense_strength": {
+                    "type": "score",
+                    "instructions": "How strongly does this story build curiosity toward an ending?",
+                    "criteria": ["flat", "mild", "curious", "gripping", "unforgettable"],
                 },
             },
-            "suspense_strength": {
-                "type": "score",
-                "instructions": "How strongly does this story build curiosity toward an ending?",
-                "criteria": ["flat", "mild", "curious", "gripping", "unforgettable"],
-            },
-        },
+        ),
+        retries=1,
+        timeout_message="Story tone check timed out.",
     )
     answers = getattr(response, "answers", None) or {}
     sens_ans = _as_dict(answers.get("sensitive"))
@@ -496,24 +558,28 @@ def classify_spoken_consent(transcript: str, family_id: str | None = None) -> di
             return {"decision": "granted", "confidence": 0.95, "provider": "sarvam-prism-mock"}
         return {"decision": "unclear", "confidence": 0.5, "provider": "sarvam-prism-mock"}
     check_and_record("prism", units=1, family_id=family_id)
-    client = _client()
-    response = client.decisions.create(
-        model="sarvam-prism",
-        state=text[:2000],
-        questions={
-            "decision": {
-                "type": "choice",
-                "instructions": (
-                    "The speaker was asked: 'May we translate your story into another language in your voice?' "
-                    "Classify their spoken reply."
-                ),
-                "criteria": {
-                    "granted": "Clearly says yes / agrees (e.g. haan, yes, theek hai, sari, aam).",
-                    "refused": "Clearly says no / declines (e.g. nahi, no, mat karo, illai, vendaam).",
-                    "unclear": "Ambiguous, unrelated, or not audible enough to tell.",
-                },
-            }
-        },
+    client = _client(timeout_s=30.0)
+    response = _call_sarvam(
+        lambda: client.decisions.create(
+            model="sarvam-prism",
+            state=text[:2000],
+            questions={
+                "decision": {
+                    "type": "choice",
+                    "instructions": (
+                        "The speaker was asked: 'May we translate your story into another language in your voice?' "
+                        "Classify their spoken reply."
+                    ),
+                    "criteria": {
+                        "granted": "Clearly says yes / agrees (e.g. haan, yes, theek hai, sari, aam).",
+                        "refused": "Clearly says no / declines (e.g. nahi, no, mat karo, illai, vendaam).",
+                        "unclear": "Ambiguous, unrelated, or not audible enough to tell.",
+                    },
+                }
+            },
+        ),
+        retries=1,
+        timeout_message="Consent verification timed out.",
     )
     ans = _as_dict((getattr(response, "answers", None) or {}).get("decision"))
     return {
@@ -539,33 +605,37 @@ def classify_heirloom(text: str, family_id: str | None = None) -> dict[str, Any]
             "provider": "sarvam-prism-mock",
         }
     check_and_record("prism", units=1, family_id=family_id)
-    client = _client()
-    response = client.decisions.create(
-        model="sarvam-prism",
-        state=clean[:12000],
-        questions={
-            "doc_kind": {
-                "type": "choice",
-                "instructions": "What kind of family heirloom document is this?",
-                "criteria": {
-                    "letter": "Personal handwritten or typed family letter.",
-                    "wedding_card": "Wedding invitation card or ceremony program.",
-                    "album_page": "Photo album caption, date note, or scrapbook page.",
-                    "postcard": "Short postcard or greeting card.",
-                    "other": "Another historical family document.",
+    client = _client(timeout_s=30.0)
+    response = _call_sarvam(
+        lambda: client.decisions.create(
+            model="sarvam-prism",
+            state=clean[:12000],
+            questions={
+                "doc_kind": {
+                    "type": "choice",
+                    "instructions": "What kind of family heirloom document is this?",
+                    "criteria": {
+                        "letter": "Personal handwritten or typed family letter.",
+                        "wedding_card": "Wedding invitation card or ceremony program.",
+                        "album_page": "Photo album caption, date note, or scrapbook page.",
+                        "postcard": "Short postcard or greeting card.",
+                        "other": "Another historical family document.",
+                    },
+                },
+                "tone": {
+                    "type": "choice",
+                    "instructions": "What is the emotional tone of this heirloom text?",
+                    "criteria": {
+                        "celebratory": "Joyful event, wedding, festival, or milestone.",
+                        "blessing": "Warm blessings, prayers, or family wishes.",
+                        "nostalgic": "Memories, news from home, or affectionate reflections.",
+                        "gentle": "Tender, somber, or delicate family matter.",
+                    },
                 },
             },
-            "tone": {
-                "type": "choice",
-                "instructions": "What is the emotional tone of this heirloom text?",
-                "criteria": {
-                    "celebratory": "Joyful event, wedding, festival, or milestone.",
-                    "blessing": "Warm blessings, prayers, or family wishes.",
-                    "nostalgic": "Memories, news from home, or affectionate reflections.",
-                    "gentle": "Tender, somber, or delicate family matter.",
-                },
-            },
-        },
+        ),
+        retries=1,
+        timeout_message="Heirloom classification timed out.",
     )
     answers = getattr(response, "answers", None) or {}
     dk = _as_dict(answers.get("doc_kind"))
@@ -612,7 +682,7 @@ def extract_document_text(
     path: Path,
     language: str = "hi-IN",
     family_id: str | None = None,
-    poll_timeout_s: float = 90.0,
+    poll_timeout_s: float = 120.0,
 ) -> dict[str, Any]:
     """Digitise an old letter, wedding card, postcard, or album note via Sarvam Vision (Document AI)."""
     import time
@@ -630,22 +700,37 @@ def extract_document_text(
         return {"job_id": "docai-mock-job", "text": sample_text, "provider": "sarvam-doc-ai-mock"}
 
     check_and_record("doc_ai", units=1, family_id=family_id)
-    client = _client()
+    client = _client(timeout_s=90.0)
     raw_bytes = path.read_bytes()
     content_type_header = "image/png" if path.suffix.lower() == ".png" else "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
-    job = client.doc_ai.parse(
-        file=[(path.name, raw_bytes, content_type_header)],
-        language=language,
-        output_format="md",
-        content_type="mixed",
-        auto_orient=True,
+    job = _call_sarvam(
+        lambda: client.doc_ai.parse(
+            file=[(path.name, raw_bytes, content_type_header)],
+            language=language,
+            output_format="md",
+            content_type="mixed",
+            auto_orient=True,
+        ),
+        retries=1,
+        timeout_message="Uploading the document for scanning timed out. Please retry.",
     )
     job_id = job.job_id
 
     deadline = time.monotonic() + poll_timeout_s
     last_status = str(getattr(job, "status", "") or "").lower()
+    consecutive_errors = 0
     while time.monotonic() < deadline:
-        st = client.doc_ai.get_status(job_id=job_id)
+        try:
+            st = client.doc_ai.get_status(job_id=job_id)
+            consecutive_errors = 0
+        except Exception as exc:  # noqa: BLE001
+            if _is_transient_ai_error(exc) and consecutive_errors < 3:
+                consecutive_errors += 1
+                time.sleep(2.0)
+                continue
+            if _is_transient_ai_error(exc):
+                raise AppError("doc_ai_timeout", "Document scan status timed out. Please tap Retry scan.", 504) from exc
+            raise
         last_status = str(getattr(st, "status", "") or "").lower()
         if last_status in {"completed", "complete", "succeeded", "success", "done"}:
             break
@@ -654,9 +739,13 @@ def extract_document_text(
             raise AppError("doc_ai_failed", f"Document scan failed: {err or last_status}", 502)
         time.sleep(2.0)
     else:
-        raise AppError("doc_ai_timeout", f"Document scan is still processing ({last_status}). Please retry.", 504)
+        raise AppError("doc_ai_timeout", f"Document scan is still processing ({last_status}). Please tap Retry scan.", 504)
 
-    results = client.doc_ai.get_results(job_id=job_id, format="md")
+    results = _call_sarvam(
+        lambda: client.doc_ai.get_results(job_id=job_id, format="md"),
+        retries=1,
+        timeout_message="Fetching scanned text timed out. Please tap Retry scan.",
+    )
     text = _collect_doc_ai_text(results)
     if not text:
         raise AppError("doc_ai_empty", "Could not read clear text from this image. Try brighter lighting or a closer crop.", 422)

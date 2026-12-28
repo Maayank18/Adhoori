@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
 import { Link, Route, Routes } from 'react-router-dom'
+import { wakeServer } from '../api/client'
 import { FilmFrame } from '../components/cinema/FilmFrame'
 import { GuidedTour } from '../components/cinema/GuidedTour'
+import { ServerWakeBanner } from '../components/cinema/ServerWakeBanner'
 import { UniverseWarpOverlay } from '../components/cinema/UniverseWarpOverlay'
 import { AccountScreen } from '../screens/Account'
 import { AanganScreen } from '../screens/Aangan'
@@ -26,10 +28,12 @@ export default function App() {
   const hydrate = useSession((s) => s.hydrate)
   useEffect(() => {
     hydrate()
+    wakeServer()
   }, [hydrate])
 
   return (
     <>
+      <ServerWakeBanner />
       <UniverseWarpOverlay />
       <GuidedTour />
       <Routes>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import mimetypes
+import time
 from pathlib import Path
 
 from app.config import get_settings
@@ -78,9 +79,12 @@ class SupabaseStorage(Storage):
     def __init__(self) -> None:
         settings = get_settings()
         from supabase import create_client
+        from supabase.lib.client_options import SyncClientOptions
 
         self.bucket = settings.supabase_storage_bucket or "adhoori"
-        self.client = create_client(settings.supabase_url, settings.supabase_service_key)
+        # Default storage3 timeout is only 20s; raise to 60s so mobile audio/photo uploads don't time out.
+        opts = SyncClientOptions(storage_client_timeout=60)
+        self.client = create_client(settings.supabase_url, settings.supabase_service_key, options=opts)
         self.store = self.client.storage.from_(self.bucket)
         # Keep local root available for any non-remote helper callers.
         self.root = settings.data_dir / "files"
@@ -92,21 +96,42 @@ class SupabaseStorage(Storage):
             raise AppError("forbidden", "Invalid file path", 403)
         return cleaned
 
+    @staticmethod
+    def _is_transient(exc: Exception) -> bool:
+        name = type(exc).__name__.lower()
+        msg = str(exc).lower()
+        return any(tok in name or tok in msg for tok in ("timeout", "timed out", "connection", "502", "503", "504", "reset"))
+
     def save(self, relative: str, data: bytes) -> str:
         key = self._clean(relative)
-        self.store.upload(
-            key,
-            data,
-            file_options={"content-type": self.content_type(key), "upsert": "true"},
-        )
-        return key
+        opts = {"content-type": self.content_type(key), "upsert": "true"}
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                self.store.upload(key, data, file_options=opts)
+                return key
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                if attempt == 0 and self._is_transient(exc):
+                    time.sleep(0.8)
+                    continue
+                raise AppError("storage_timeout", "Uploading media took too long. Please retry in a moment.", 504) if self._is_transient(exc) else exc
+        raise last_exc  # pragma: no cover
 
     def read(self, relative: str) -> bytes:
         key = self._clean(relative)
-        try:
-            data = self.store.download(key)
-        except Exception as exc:  # noqa: BLE001
-            raise AppError("not_found", "File not found", 404) from exc
+        data = None
+        for attempt in range(2):
+            try:
+                data = self.store.download(key)
+                break
+            except Exception as exc:  # noqa: BLE001
+                if attempt == 0 and self._is_transient(exc):
+                    time.sleep(0.5)
+                    continue
+                if self._is_transient(exc):
+                    raise AppError("storage_timeout", "Loading media took too long. Please retry.", 504) from exc
+                raise AppError("not_found", "File not found", 404) from exc
         if not data:
             raise AppError("not_found", "File not found", 404)
         return data

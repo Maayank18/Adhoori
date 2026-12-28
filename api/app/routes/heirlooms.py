@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import secrets
 from pathlib import Path
 
@@ -136,18 +137,23 @@ async def create_heirloom(
 ):
     img_bytes = await photo.read()
     check_image(photo.content_type, len(img_bytes))
+    ct = (photo.content_type or "").split(";", 1)[0].strip().lower()
     ext = "jpg"
-    if photo.content_type == "image/png":
+    if ct in {"image/png", "image/x-png"}:
         ext = "png"
-    elif photo.content_type == "image/webp":
+    elif ct == "image/webp":
         ext = "webp"
+    elif ct == "image/avif":
+        ext = "avif"
+    elif ct in {"image/heic", "image/heif"}:
+        ext = "heic"
 
     hid = new_id()
     fid = auth["family"]["id"]
     me_id = auth["member"]["id"]
     clean_kind = doc_kind if doc_kind in VALID_DOC_KINDS else "letter"
     p_path = f"{fid}/heirlooms/{hid}/scan-{secrets.token_hex(6)}.{ext}"
-    get_storage().save(p_path, img_bytes)
+    await asyncio.to_thread(get_storage().save, p_path, img_bytes)
 
     get_db().execute(
         """
@@ -277,6 +283,23 @@ def read_heirloom_aloud(heirloom_id: str, body: HeirloomLangRequest, auth: dict 
             }
         finally:
             out_wav.unlink(missing_ok=True)
+
+
+@router.post("/heirlooms/{heirloom_id}/retry")
+def retry_heirloom_scan(heirloom_id: str, background: BackgroundTasks, auth: dict = Depends(require_member)):
+    db = get_db()
+    fid = auth["family"]["id"]
+    row = db.one("select * from heirlooms where id = ? and family_id = ?", (heirloom_id, fid))
+    if not row:
+        raise AppError("not_found", "Heirloom not found.", 404)
+    if row["author_id"] != auth["member"]["id"]:
+        raise AppError("forbidden", "Only the uploader can retry this scan.", 403)
+    if row["status"] == "READY":
+        return _serialize_heirloom(row, auth["member"]["id"])
+    db.execute("update heirlooms set status = ?, error = null where id = ?", ("PROCESSING", heirloom_id))
+    background.add_task(_process_heirloom_scan, heirloom_id)
+    updated = db.one("select * from heirlooms where id = ?", (heirloom_id,))
+    return _serialize_heirloom(updated, auth["member"]["id"])
 
 
 @router.delete("/heirlooms/{heirloom_id}")

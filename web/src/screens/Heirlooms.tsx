@@ -89,6 +89,8 @@ export function HeirloomsScreen() {
   const [viewLang, setViewLang] = useState<string>('original')
   const [trBusy, setTrBusy] = useState(false)
   const [ttsBusy, setTtsBusy] = useState(false)
+  const [retryingId, setRetryingId] = useState<string | null>(null)
+  const [pollCount, setPollCount] = useState(0)
 
   const load = useCallback(() => {
     if (isDemo) {
@@ -142,12 +144,36 @@ export function HeirloomsScreen() {
     load()
   }, [load])
 
-  // Gentle poll while any Document AI scan is PROCESSING
+  // Gentle poll while any Document AI scan is PROCESSING (capped at ~3 min to avoid endless polling).
   useEffect(() => {
-    if (stats.processing === 0) return
-    const timer = window.setInterval(load, 2800)
+    if (stats.processing === 0) {
+      if (pollCount !== 0) setPollCount(0)
+      return
+    }
+    if (pollCount >= 65) return
+    const timer = window.setInterval(() => {
+      setPollCount((c) => c + 1)
+      load()
+    }, 2800)
     return () => window.clearInterval(timer)
-  }, [stats.processing, load])
+  }, [stats.processing, pollCount, load])
+
+  const retryScan = async (item: Heirloom) => {
+    if (isDemo || !token) return
+    setRetryingId(item.id)
+    setError(null)
+    try {
+      const updated = await api<Heirloom>(`/heirlooms/${item.id}/retry`, { token, method: 'POST' })
+      setItems((prev) => prev.map((h) => (h.id === item.id ? updated : h)))
+      setStats((prev) => ({ ...prev, processing: prev.processing + 1 }))
+      setPollCount(0)
+      setNote('Retrying document scan with Sarvam Vision…')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not retry scan.')
+    } finally {
+      setRetryingId(null)
+    }
+  }
 
   const selected = items.find((i) => i.id === selectedId) || null
 
@@ -490,14 +516,50 @@ export function HeirloomsScreen() {
                 <div className="mt-4 rounded-2xl border border-[#F2A33A]/35 bg-[#0E0F22]/75 p-6 text-center">
                   <p className="display text-2xl text-[#F6B95E]">Reading faded ink…</p>
                   <p className="mt-1 text-xs text-[#F6EFE2]/65">
-                    Sarvam Vision is extracting text and Prism is classifying its tone.
+                    {pollCount >= 65
+                      ? 'This scan is taking longer than usual. You can check again or retry it below.'
+                      : 'Sarvam Vision is extracting text and Prism is classifying its tone.'}
                   </p>
+                  {pollCount >= 65 && (
+                    <div className="mt-4 flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPollCount(0)
+                          load()
+                        }}
+                        className="inline-flex h-9 items-center rounded-full border border-[#F6EFE2]/24 px-4 text-xs font-semibold text-[#F6EFE2]/85 hover:border-[#F2A33A]"
+                      >
+                        Refresh status
+                      </button>
+                      {selected.is_author && !isDemo && (
+                        <button
+                          type="button"
+                          disabled={retryingId === selected.id}
+                          onClick={() => void retryScan(selected)}
+                          className="inline-flex h-9 items-center rounded-full border border-[#F2A33A]/55 bg-[#F2A33A]/15 px-4 text-xs font-bold text-[#F8C268] hover:bg-[#F2A33A]/25"
+                        >
+                          Retry scan
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
               {selected.status === 'FAILED' && (
-                <div className="mt-4 rounded-2xl border border-[#C84A3A]/45 bg-[#2A1720]/80 p-5 text-sm">
-                  {selected.error || 'Could not scan this document.'}
+                <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-[#C84A3A]/45 bg-[#2A1720]/80 p-5 text-sm">
+                  <p>{selected.error || 'Could not scan this document.'}</p>
+                  {selected.is_author && !isDemo && (
+                    <button
+                      type="button"
+                      disabled={retryingId === selected.id}
+                      onClick={() => void retryScan(selected)}
+                      className="inline-flex h-9 w-fit items-center rounded-full border border-[#F2A33A]/55 bg-[#F2A33A]/15 px-4 text-xs font-bold text-[#F8C268] hover:bg-[#F2A33A]/25 disabled:opacity-50"
+                    >
+                      {retryingId === selected.id ? 'Retrying…' : 'Retry scan'}
+                    </button>
+                  )}
                 </div>
               )}
 
