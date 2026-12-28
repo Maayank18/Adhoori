@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     )
 
     sarvam_api_key: str = ""
+    groq_api_key: str = ""
+    groq_api_key_fallback: str = ""
+    groq_api_key_fallback_2: str = ""
+    groq_api_key_fallback_3: str = ""
+    groq_api_key_fallback_4: str = ""
+    groq_model: str = "qwen/qwen3.8-27b"
     supabase_url: str = ""
     supabase_service_key: str = ""
     supabase_storage_bucket: str = "adhoori"
@@ -44,6 +50,7 @@ class Settings(BaseSettings):
     max_daily_prism_calls: int = 80
     max_daily_doc_ai_scans: int = 15
     max_daily_livekit_tokens: int = 60
+    max_daily_companion_turns: int = 80
 
     @property
     def data_dir(self) -> Path:
@@ -52,6 +59,24 @@ class Settings(BaseSettings):
             path = Path(__file__).resolve().parents[1] / path
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    @property
+    def groq_keys(self) -> list[str]:
+        candidates = [
+            self.groq_api_key,
+            self.groq_api_key_fallback,
+            self.groq_api_key_fallback_2,
+            self.groq_api_key_fallback_3,
+            self.groq_api_key_fallback_4,
+        ]
+        out: list[str] = []
+        seen: set[str] = set()
+        for raw in candidates:
+            key = (raw or "").strip()
+            if key and key not in seen:
+                out.append(key)
+                seen.add(key)
+        return out
 
     @property
     def use_supabase(self) -> bool:

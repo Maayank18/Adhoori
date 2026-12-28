@@ -41,7 +41,7 @@ function emitStatus(detail: ServerStatusDetail) {
 
 function isSlowAiOrUploadPath(path: string, hasForm: boolean): boolean {
   if (hasForm) return true
-  return /\/(translate|read-aloud|transcribe|voice-command|cut|answer|consent|retry)$/.test(path)
+  return /\/(translate|read-aloud|transcribe|voice-command|cut|answer|consent|retry|turn)$/.test(path)
 }
 
 function sleep(ms: number): Promise<void> {

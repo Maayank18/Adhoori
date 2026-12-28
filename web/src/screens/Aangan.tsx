@@ -557,6 +557,13 @@ export function AanganScreen() {
             )}
 
             <Link
+              to="/companion"
+              title="No one online? Practice a story or talk aloud with AI Companion"
+              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#6FD4C5]/45 bg-[#0D2326]/80 px-3.5 text-xs font-bold text-[#9EF0E3] transition-colors hover:border-[#6FD4C5] hover:bg-[#14353A]"
+            >
+              Self-Talk
+            </Link>
+            <Link
               to="/account"
               className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-b from-[#F9BE62] to-[#E69329] px-4 text-xs font-bold text-[#0E0F22] shadow-[0_4px_16px_rgba(242,163,58,0.3)] transition-transform hover:scale-[1.02] active:scale-95"
             >
@@ -708,6 +715,12 @@ export function AanganScreen() {
                     className="whitespace-nowrap sm:w-auto sm:px-8"
                     onClick={() => navigate('/account')}
                   />
+                  <Link
+                    to="/companion"
+                    className="inline-flex h-[54px] shrink-0 items-center rounded-full border border-[#6FD4C5]/50 bg-[#0D2326]/85 px-6 text-xs font-bold text-[#9EF0E3] transition-colors hover:border-[#6FD4C5]"
+                  >
+                    Self-Talk (AI Companion)
+                  </Link>
                   <Link
                     to="/share-memory"
                     className="inline-flex h-[54px] shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-[#F6EFE2]/24 bg-[#0E0F22]/75 px-6 text-sm font-semibold text-[#F6EFE2] backdrop-blur transition-colors hover:border-[#F2A33A]"
