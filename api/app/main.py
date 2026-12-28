@@ -35,6 +35,20 @@ app.add_exception_handler(AppError, app_error_handler)
 app.add_exception_handler(StarletteHTTPException, http_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    log.exception("unhandled error on %s %s: %s", request.method, request.url.path, exc)
+    response = JSONResponse(
+        status_code=500,
+        content=error_body("server_error", "Something went wrong on the server. Please try again in a moment."),
+    )
+    origin = request.headers.get("origin")
+    if origin and origin in get_settings().cors_origins:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+    return response
+
 _HITS: dict[str, deque] = defaultdict(deque)
 _EXPENSIVE_HITS: dict[str, deque] = defaultdict(deque)
 

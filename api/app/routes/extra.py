@@ -174,13 +174,19 @@ def _find_sample_asset(fixtures_dir: Path, stem: str) -> Path | None:
     return None
 
 
+_SAMPLE_CACHE: dict | None = None
+
+
 @router.get("/sample")
 def sample_story():
+    global _SAMPLE_CACHE
     from app.fixtures.sample import SAMPLE_STORY
     from app.services.audio import compute_peaks, write_tone_wav
 
     settings = get_settings()
-    storage = get_storage()
+    if _SAMPLE_CACHE is not None and not settings.mock_ai:
+        return _SAMPLE_CACHE
+
     fixtures_dir = Path(__file__).resolve().parents[1] / "fixtures" / "sample_audio"
     folder = settings.data_dir / "files" / "sample"
     folder.mkdir(parents=True, exist_ok=True)
@@ -190,44 +196,54 @@ def sample_story():
     real_original = _find_sample_asset(fixtures_dir, "original")
     using_real_audio = bool(real_part1 and real_part2)
 
-    if real_part1:
-        p1_key = f"sample/{real_part1.name}"
-        if not storage.exists(p1_key):
-            storage.save(p1_key, real_part1.read_bytes())
-        p1_peaks_path = real_part1
-    else:
-        p1_key = "sample/part1.wav"
-        local_p1 = folder / "part1.wav"
-        if not local_p1.exists():
-            write_tone_wav(local_p1, seconds=8, freq=196)
-        if not storage.exists(p1_key):
-            storage.save(p1_key, local_p1.read_bytes())
-        p1_peaks_path = local_p1
+    p1_peaks_path = real_part1 or (folder / "part1.wav")
+    p2_peaks_path = real_part2 or (folder / "part2.wav")
+    if not real_part1 and not p1_peaks_path.exists():
+        write_tone_wav(p1_peaks_path, seconds=8, freq=196)
+    if not real_part2 and not p2_peaks_path.exists():
+        write_tone_wav(p2_peaks_path, seconds=5, freq=247)
 
-    if real_part2:
-        p2_key = f"sample/{real_part2.name}"
-        if not storage.exists(p2_key):
-            storage.save(p2_key, real_part2.read_bytes())
-        p2_peaks_path = real_part2
-    else:
-        p2_key = "sample/part2.wav"
-        local_p2 = folder / "part2.wav"
-        if not local_p2.exists():
-            write_tone_wav(local_p2, seconds=5, freq=247)
-        if not storage.exists(p2_key):
-            storage.save(p2_key, local_p2.read_bytes())
-        p2_peaks_path = local_p2
+    # Prefer static frontend assets if remote object storage is unavailable/slow so /sample never 500s.
+    p1_url = "/sample/part1.wav"
+    p2_url = "/sample/part2.wav"
+    original_url = "/sample/original.wav" if real_original else None
 
-    original_url = None
-    orig_peaks: list[float] = []
-    if real_original:
-        orig_key = f"sample/{real_original.name}"
-        if not storage.exists(orig_key):
-            storage.save(orig_key, real_original.read_bytes())
-        original_url = public_media_url(orig_key)
-        orig_peaks = compute_peaks(real_original, bars=64)
+    try:
+        storage = get_storage()
+        if real_part1:
+            p1_key = f"sample/{real_part1.name}"
+            if not storage.exists(p1_key):
+                storage.save(p1_key, real_part1.read_bytes())
+            p1_url = public_media_url(p1_key)
+        else:
+            p1_key = "sample/part1.wav"
+            if not storage.exists(p1_key):
+                storage.save(p1_key, p1_peaks_path.read_bytes())
+            p1_url = public_media_url(p1_key)
 
-    return {
+        if real_part2:
+            p2_key = f"sample/{real_part2.name}"
+            if not storage.exists(p2_key):
+                storage.save(p2_key, real_part2.read_bytes())
+            p2_url = public_media_url(p2_key)
+        else:
+            p2_key = "sample/part2.wav"
+            if not storage.exists(p2_key):
+                storage.save(p2_key, p2_peaks_path.read_bytes())
+            p2_url = public_media_url(p2_key)
+
+        if real_original:
+            orig_key = f"sample/{real_original.name}"
+            if not storage.exists(orig_key):
+                storage.save(orig_key, real_original.read_bytes())
+            original_url = public_media_url(orig_key)
+    except Exception:
+        # Safe fallback keeps /sample 200 OK using bundled static audio on the frontend CDN.
+        p1_url = "/sample/part1.wav"
+        p2_url = "/sample/part2.wav"
+        original_url = "/sample/original.wav" if real_original else None
+
+    payload = {
         "title": SAMPLE_STORY["title"],
         "question": SAMPLE_STORY["question_hi"],
         "teller_name": "Nani",
@@ -235,14 +251,17 @@ def sample_story():
         "transcript_part1": SAMPLE_STORY["part1_hi"],
         "transcript_part2": SAMPLE_STORY["part2_hi"],
         "follow_up": SAMPLE_STORY["follow_up"],
-        "part1_url": public_media_url(p1_key),
-        "part2_url": public_media_url(p2_key),
+        "part1_url": p1_url,
+        "part2_url": p2_url,
         "original_url": original_url,
         "peaks": {
             "part1": compute_peaks(p1_peaks_path, bars=64),
             "part2": compute_peaks(p2_peaks_path, bars=64),
-            "original": orig_peaks,
+            "original": compute_peaks(real_original, bars=64) if real_original else [],
         },
         "using_real_audio": using_real_audio,
         "photo_url": "/sample-wedding.jpg",
     }
+    if not settings.mock_ai:
+        _SAMPLE_CACHE = payload
+    return payload

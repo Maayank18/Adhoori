@@ -46,9 +46,45 @@ function buildTimedCues(text: string, totalDuration: number): SubtitleCue[] {
   })
 }
 
+const STATIC_SAMPLE: Sample = {
+  title: 'Nani ki shaadi',
+  question: 'नानी, शादी वाले दिन क्या हुआ था?',
+  teller_name: 'Nani',
+  asker_name: 'Riya',
+  transcript_part1:
+    'उस सुबह घर भर में चमेली की खुशबू थी। मैं रेशमी साड़ी पहनकर दरवाज़े पर इंतज़ार कर रही थी। तभी ढोल शुरू हुआ। सब हँस रहे थे। अचानक दरवाज़े पर कोई आकर खड़ा हुआ।',
+  transcript_part2: 'उनके हाथ में एक छोटी पेटी थी। उसमें मेरी नानी की लिखी चिट्ठी थी।',
+  follow_up: 'Ask who came to the door.',
+  part1_url: '/sample/part1.wav',
+  part2_url: '/sample/part2.wav',
+  original_url: '/sample/original.wav',
+  peaks: {
+    part1: [
+      0.601, 1.0, 0.08, 0.851, 0.85, 0.577, 0.771, 0.776, 0.441, 0.556, 0.173, 0.08,
+      0.907, 0.782, 0.788, 0.604, 0.808, 0.758, 0.08, 0.934, 0.972, 0.734, 0.723, 0.834,
+      0.649, 0.465, 0.22, 0.558, 0.661, 0.967, 0.561, 0.545, 0.316, 0.08, 0.852, 0.749,
+      0.484, 0.136, 0.608, 0.863, 0.794, 0.832, 0.643, 0.906, 0.829, 0.526, 0.476, 0.098,
+    ],
+    part2: [
+      0.705, 0.418, 0.779, 0.359, 1.0, 0.092, 0.494, 0.641, 0.173, 0.08, 0.08, 0.08,
+      0.619, 0.08, 0.244, 0.797, 0.438, 0.994, 0.08, 0.739, 0.46, 0.601, 0.125, 0.237,
+      0.213, 0.08, 0.08, 0.08, 0.728, 0.339, 0.998, 0.95, 0.844, 0.664, 0.979, 0.566,
+      0.577, 0.604, 0.526, 0.089, 0.607, 0.36, 0.316, 0.384, 0.647, 0.111, 0.177, 0.08,
+    ],
+    original: [
+      0.799, 0.84, 0.462, 1.0, 0.918, 0.783, 0.648, 0.127, 0.747, 0.471, 0.757, 0.651,
+      0.521, 0.722, 0.551, 0.572, 0.184, 0.395, 0.911, 0.868, 0.614, 0.379, 0.615, 0.929,
+      0.419, 0.675, 0.511, 0.107, 0.861, 0.668, 0.7, 0.636, 0.7, 0.537, 0.39, 0.752,
+      0.767, 0.54, 0.582, 0.798, 0.367, 0.82, 0.74, 0.663, 0.799, 0.681, 0.671, 0.159,
+    ],
+  },
+  using_real_audio: true,
+  photo_url: '/sample-wedding.jpg',
+}
+
 export function SampleScreen() {
   const reduce = useReducedMotion()
-  const [sample, setSample] = useState<Sample | null>(null)
+  const [sample, setSample] = useState<Sample>(STATIC_SAMPLE)
   const [cue, setCue] = useState<SubtitleCue | null>(null)
   const [cueIndex, setCueIndex] = useState(-1)
   const [duration, setDuration] = useState(8)
@@ -58,17 +94,18 @@ export function SampleScreen() {
   const [unlocked, setUnlocked] = useState(false)
   const [showOriginal, setShowOriginal] = useState(false)
   const [showAudioNote, setShowAudioNote] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
-
-  const loadSample = () => {
-    setLoadError(null)
-    api<Sample>('/sample')
-      .then(setSample)
-      .catch((err) => setLoadError(err instanceof Error ? err.message : 'Could not load the sample film.'))
-  }
 
   useEffect(() => {
-    loadSample()
+    // Opportunistically refresh from backend if awake; static CDN audio already plays immediately.
+    let cancelled = false
+    api<Sample>('/sample', { retries: 0, timeoutMs: 8000 })
+      .then((remote) => {
+        if (!cancelled && remote?.part1_url && remote?.transcript_part1) setSample(remote)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -90,32 +127,10 @@ export function SampleScreen() {
     return () => window.clearInterval(timer)
   }, [simCalling])
 
-  const part1Sentences = useMemo(() => splitSentences(sample?.transcript_part1 || ''), [sample?.transcript_part1])
-  const part2Sentences = useMemo(() => splitSentences(sample?.transcript_part2 || ''), [sample?.transcript_part2])
-  const activeText = unlocked ? sample?.transcript_part2 || '' : sample?.transcript_part1 || ''
+  const part1Sentences = useMemo(() => splitSentences(sample.transcript_part1 || ''), [sample.transcript_part1])
+  const part2Sentences = useMemo(() => splitSentences(sample.transcript_part2 || ''), [sample.transcript_part2])
+  const activeText = unlocked ? sample.transcript_part2 || '' : sample.transcript_part1 || ''
   const cues = useMemo(() => buildTimedCues(activeText, duration), [activeText, duration])
-
-  if (!sample) {
-    return (
-      <FilmFrame>
-        <main className="screen flex flex-col items-center justify-center gap-4 text-center">
-          <p className={loadError ? 'text-[#F6EFE2]' : 'muted'}>
-            {loadError || 'Preparing the sample film…'}
-          </p>
-          {loadError && (
-            <div className="flex gap-2">
-              <button type="button" className="btn" onClick={loadSample}>
-                Try again
-              </button>
-              <Link to="/" className="btn secondary">
-                Back
-              </Link>
-            </div>
-          )}
-        </main>
-      </FilmFrame>
-    )
-  }
 
   const audioSrc =
     showOriginal && sample.original_url
