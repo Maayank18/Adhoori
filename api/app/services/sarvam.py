@@ -164,7 +164,16 @@ def translate_text(
         out.append(response.translated_text)
     translated = " ".join(out).strip()
     for token, name in placeholders.items():
-        translated = translated.replace(token, name)
+        # Tolerate case shifts or spaces inserted around underscores by translation models.
+        translated = re.sub(rf"{re.escape(token)}", name, translated, flags=re.IGNORECASE)
+        if "__" in translated:
+            idx_part = token.strip("_").split("_")[-1]
+            translated = re.sub(
+                rf"_*\s*ADHOORI\s*_?\s*NAME\s*_?\s*{re.escape(idx_part)}\s*_*",
+                name,
+                translated,
+                flags=re.IGNORECASE,
+            )
     return translated
 
 

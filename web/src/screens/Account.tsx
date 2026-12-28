@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
+import { triggerReplayTour } from '../components/cinema/GuidedTour'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { AppShell } from '../components/layout/AppShell'
 import { useSession } from '../store/session'
@@ -263,9 +264,18 @@ export function AccountScreen() {
               </li>
             ))}
           </ul>
-          <button type="button" className="btn danger mt-5 w-full" onClick={signOut}>
-            Sign out of this device
-          </button>
+          <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+            <button
+              type="button"
+              className="btn secondary flex-1 !min-h-12 !text-sm"
+              onClick={() => triggerReplayTour()}
+            >
+              Replay guided tour
+            </button>
+            <button type="button" className="btn danger flex-1" onClick={signOut}>
+              Sign out of this device
+            </button>
+          </div>
         </section>
       </div>
     </AppShell>

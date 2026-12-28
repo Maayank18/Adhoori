@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Link, Route, Routes } from 'react-router-dom'
 import { FilmFrame } from '../components/cinema/FilmFrame'
+import { GuidedTour } from '../components/cinema/GuidedTour'
 import { UniverseWarpOverlay } from '../components/cinema/UniverseWarpOverlay'
 import { AccountScreen } from '../screens/Account'
 import { AanganScreen } from '../screens/Aangan'
@@ -30,6 +31,7 @@ export default function App() {
   return (
     <>
       <UniverseWarpOverlay />
+      <GuidedTour />
       <Routes>
       <Route path="/" element={<Welcome />} />
       <Route path="/home" element={<HomeScreen />} />

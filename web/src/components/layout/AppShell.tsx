@@ -102,6 +102,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
     {
       to: '/home',
       label: 'Home',
+      tour: 'nav-home',
       hint: 'Your inbox, questions & stories waiting for a call',
       active: isHome,
       Icon: HomeIcon,
@@ -109,6 +110,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
     {
       to: '/aangan',
       label: 'Aangan',
+      tour: 'nav-aangan',
       hint: 'Your family & friends circle of glowing doors',
       active: isAangan,
       Icon: AanganIcon,
@@ -116,6 +118,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
     {
       to: '/universe',
       label: 'Universe',
+      tour: 'nav-universe',
       hint: 'Swipe through speaking photos and voices',
       active: isUniverse,
       Icon: UniverseIcon,
@@ -123,6 +126,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
     {
       to: '/heirlooms',
       label: 'Heirlooms',
+      tour: 'nav-heirlooms',
       hint: 'Scan old letters, wedding cards & album notes (Document AI)',
       active: isHeirlooms,
       Icon: HeirloomIcon,
@@ -165,10 +169,11 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
             aria-label="Primary navigation"
             className="inline-flex h-10 items-center gap-0.5 rounded-full border border-[#F6EFE2]/14 bg-[#161730]/92 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_24px_rgba(0,0,0,0.3)]"
           >
-            {primaryTabs.map(({ to, label, hint, active, Icon }) => (
+            {primaryTabs.map(({ to, label, tour, hint, active, Icon }) => (
               <Link
                 key={to}
                 to={to}
+                data-tour={tour}
                 title={hint}
                 aria-current={active ? 'page' : undefined}
                 className="relative inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold leading-none transition-colors lg:px-3.5"
@@ -193,6 +198,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
           <div className="flex items-center justify-end gap-2">
             <Link
               to="/share-memory"
+              data-tour="nav-new"
               title="Upload a photo and record a speaking memory"
               className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] font-bold leading-none transition-all lg:px-3.5"
               style={{
@@ -232,6 +238,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
 
             <Link
               to="/account"
+              data-tour="account"
               aria-label="Account, invites and linked devices"
               title="Account, invites & devices"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors"
@@ -278,6 +285,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
             </Link>
             <Link
               to="/account"
+              data-tour="account"
               aria-label="Account and invites"
               className="flex h-9 w-9 items-center justify-center rounded-full border transition-colors"
               style={{
@@ -323,15 +331,16 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
       >
         <div className="grid grid-cols-5 gap-1">
           {[
-            { to: '/home', label: 'Home', active: isHome, Icon: HomeIcon, accent: false },
-            { to: '/aangan', label: 'Aangan', active: isAangan, Icon: AanganIcon, accent: false },
-            { to: '/universe', label: 'Universe', active: isUniverse, Icon: UniverseIcon, accent: false },
-            { to: '/heirlooms', label: 'Letters', active: isHeirlooms, Icon: HeirloomIcon, accent: false },
-            { to: '/share-memory', label: 'New', active: isShare, Icon: PlusIcon, accent: true },
-          ].map(({ to, label, active, Icon, accent }) => (
+            { to: '/home', label: 'Home', tour: 'nav-home', active: isHome, Icon: HomeIcon, accent: false },
+            { to: '/aangan', label: 'Aangan', tour: 'nav-aangan', active: isAangan, Icon: AanganIcon, accent: false },
+            { to: '/universe', label: 'Universe', tour: 'nav-universe', active: isUniverse, Icon: UniverseIcon, accent: false },
+            { to: '/heirlooms', label: 'Letters', tour: 'nav-heirlooms', active: isHeirlooms, Icon: HeirloomIcon, accent: false },
+            { to: '/share-memory', label: 'New', tour: 'nav-new', active: isShare, Icon: PlusIcon, accent: true },
+          ].map(({ to, label, tour, active, Icon, accent }) => (
             <Link
               key={to}
               to={to}
+              data-tour={tour}
               aria-current={active ? 'page' : undefined}
               className="flex flex-col items-center justify-center rounded-2xl py-2 text-[11px] font-semibold leading-none transition-colors"
               style={{
