@@ -6,6 +6,7 @@ import { LANGUAGES } from '../app/i18n'
 import { AdhooriLogo } from '../components/cinema/AdhooriLogo'
 import { Curtains } from '../components/cinema/Curtains'
 import { FilmFrame } from '../components/cinema/FilmFrame'
+import { triggerReplayTour } from '../components/cinema/GuidedTour'
 import { Projector } from '../components/cinema/Projector'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { useSession } from '../store/session'
@@ -558,10 +559,6 @@ export function Welcome() {
     )
   }
 
-  const scrollToHowItWorks = () => {
-    document.getElementById('how-it-works')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
-  }
-
   return (
     <div className="relative min-h-dvh w-full overflow-x-hidden bg-[#090A18] text-[#F6EFE2]">
       {/* Rich multi-layered velvet midnight cinema backdrop */}
@@ -678,10 +675,10 @@ export function Welcome() {
           <nav className="hidden items-center gap-2 md:flex">
             <button
               type="button"
-              onClick={scrollToHowItWorks}
-              className="rounded-full px-3.5 py-1.5 text-[13px] font-semibold text-[#F6EFE2]/76 transition-colors hover:text-[#F6EFE2]"
+              onClick={() => triggerReplayTour()}
+              className="rounded-full px-3.5 py-1.5 text-[13px] font-semibold text-[#F6EFE2]/76 transition-colors hover:text-[#F6B95E]"
             >
-              How it works
+              Guide
             </button>
             <Link
               to="/sample"
@@ -770,6 +767,7 @@ export function Welcome() {
 
             <div
               role="group"
+              data-tour="landing-toggle"
               aria-label="Switch between My World and Demo Universe"
               className="inline-flex h-10 items-center gap-1 rounded-full border border-[#F6EFE2]/18 bg-[#101126]/90 p-1 shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-md"
             >
@@ -838,20 +836,23 @@ export function Welcome() {
 
           {/* Clean primary + tactile secondary action pair */}
           <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center md:justify-start">
-            <TicketButton
-              label={
-                isSignedIn
-                  ? lastView === 'aangan'
-                    ? 'Back to Aangan'
-                    : 'Back to Home'
-                  : 'Start your family’s film'
-              }
-              className="sm:w-auto sm:px-8"
-              onClick={() => (isSignedIn ? navigate(homePath) : setMode('setup'))}
-            />
+            <div data-tour="landing-start" className="sm:w-auto">
+              <TicketButton
+                label={
+                  isSignedIn
+                    ? lastView === 'aangan'
+                      ? 'Back to Aangan'
+                      : 'Back to Home'
+                    : 'Start your family’s film'
+                }
+                className="sm:w-auto sm:px-8"
+                onClick={() => (isSignedIn ? navigate(homePath) : setMode('setup'))}
+              />
+            </div>
 
             <button
               type="button"
+              data-tour="landing-trailer"
               onClick={startTrailer}
               className="group inline-flex h-[54px] shrink-0 items-center justify-center gap-2.5 rounded-full border border-[#F6EFE2]/24 bg-[#161730]/65 px-6 text-[15px] font-semibold text-[#F6EFE2] backdrop-blur-md transition-all hover:border-[#F2A33A]/65 hover:bg-[#1B1C3A]/85 active:scale-[0.98]"
             >

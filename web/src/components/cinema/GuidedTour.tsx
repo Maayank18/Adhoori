@@ -16,7 +16,38 @@ type TourStep = {
   tip?: string
 }
 
-const STEPS: TourStep[] = [
+const LANDING_STEPS: TourStep[] = [
+  {
+    id: 'l-welcome',
+    badge: 'Adhoori Guide',
+    title: 'Every family photo holds half a story',
+    body: 'Ask about a photo, hear the memory in their language, and pause at मध्यांतर (Interval) until a 60-second real call unlocks the ending.',
+    tip: 'Click Guide anytime to replay this quick tour.',
+  },
+  {
+    id: 'l-toggle',
+    target: '[data-tour="landing-toggle"]',
+    badge: 'Step 1 of 3 · Choose World',
+    title: 'My World or Demo Universe',
+    body: 'Explore the pre-seeded 16-member Garg Parivaar Demo Universe with zero login, or stay in My World for your private family space.',
+  },
+  {
+    id: 'l-trailer',
+    target: '[data-tour="landing-trailer"]',
+    badge: 'Step 2 of 3 · Hear It Live',
+    title: 'Play the living trailer',
+    body: 'Tap Play to watch Nani’s photo bloom into color and pause mid-story — feel the Adhoori interval right from the landing page.',
+  },
+  {
+    id: 'l-start',
+    target: '[data-tour="landing-start"]',
+    badge: 'Step 3 of 3 · Get Started',
+    title: 'Start or enter your family’s film',
+    body: 'Create your private Aangan in seconds, or tap Join Aangan with a family code to enter as yourself.',
+  },
+]
+
+const APP_STEPS: TourStep[] = [
   {
     id: 'welcome',
     badge: 'Welcome to My World',
@@ -108,9 +139,12 @@ export function GuidedTour() {
 
   const [open, setOpen] = useState(false)
   const [stepIdx, setStepIdx] = useState(0)
+  const [tourKind, setTourKind] = useState<'app' | 'landing'>('app')
   const [rect, setRect] = useState<Rect | null>(null)
   const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280))
   const [vh, setVh] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 720))
+
+  const activeSteps = tourKind === 'landing' ? LANDING_STEPS : APP_STEPS
 
   // Eligible screens where persistent nav anchors live
   const onAppScreen =
@@ -125,23 +159,31 @@ export function GuidedTour() {
     if (!token || isDemo || !onAppScreen) return
     if (isTourDone()) return
     const timer = window.setTimeout(() => {
+      setTourKind('app')
       setStepIdx(0)
       setOpen(true)
     }, 650)
     return () => window.clearTimeout(timer)
   }, [token, isDemo, onAppScreen])
 
-  // Close immediately if user switches into Demo Universe
+  // Close immediately if user switches into Demo Universe during the app tour
   useEffect(() => {
-    if (isDemo && open) setOpen(false)
-  }, [isDemo, open])
+    if (isDemo && open && tourKind === 'app') setOpen(false)
+  }, [isDemo, open, tourKind])
 
-  // Listen for manual replay trigger from Settings / Account
+  // Listen for manual Guide replay trigger — works unlimited times on Landing OR inside My World!
   useEffect(() => {
     const onReplay = () => {
+      if (pathname === '/') {
+        setTourKind('landing')
+        setStepIdx(0)
+        setOpen(true)
+        return
+      }
       if (isDemo) return
       if (pathname !== '/home') navigate('/home')
       window.setTimeout(() => {
+        setTourKind('app')
         setStepIdx(0)
         setOpen(true)
       }, 220)
@@ -154,7 +196,7 @@ export function GuidedTour() {
     if (typeof window === 'undefined') return
     setVw(window.innerWidth)
     setVh(window.innerHeight)
-    const step = STEPS[stepIdx]
+    const step = activeSteps[stepIdx]
     const el = findVisibleTarget(step?.target)
     if (!el) {
       setRect(null)
@@ -168,11 +210,11 @@ export function GuidedTour() {
       width: r.width + pad * 2,
       height: r.height + pad * 2,
     })
-  }, [stepIdx])
+  }, [stepIdx, activeSteps])
 
   useEffect(() => {
     if (!open) return
-    const el = findVisibleTarget(STEPS[stepIdx]?.target)
+    const el = findVisibleTarget(activeSteps[stepIdx]?.target)
     el?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center', inline: 'nearest' })
     const t = window.setTimeout(measure, 120)
     window.addEventListener('resize', measure)
@@ -182,12 +224,12 @@ export function GuidedTour() {
       window.removeEventListener('resize', measure)
       window.removeEventListener('scroll', measure, true)
     }
-  }, [open, stepIdx, measure, reduce])
+  }, [open, stepIdx, measure, reduce, activeSteps])
 
   const finish = useCallback(() => {
-    markTourDone()
+    if (tourKind === 'app') markTourDone()
     setOpen(false)
-  }, [])
+  }, [tourKind])
 
   // Keyboard shortcuts: Esc to skip, Right/Enter to advance, Left to go back
   useEffect(() => {
@@ -195,7 +237,7 @@ export function GuidedTour() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') finish()
       else if (e.key === 'ArrowRight' || e.key === 'Enter') {
-        if (stepIdx >= STEPS.length - 1) finish()
+        if (stepIdx >= activeSteps.length - 1) finish()
         else setStepIdx((i) => i + 1)
       } else if (e.key === 'ArrowLeft' && stepIdx > 0) {
         setStepIdx((i) => i - 1)
@@ -203,12 +245,12 @@ export function GuidedTour() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, stepIdx, finish])
+  }, [open, stepIdx, finish, activeSteps.length])
 
   if (!open) return null
 
-  const step = STEPS[stepIdx]
-  const isLast = stepIdx === STEPS.length - 1
+  const step = activeSteps[stepIdx]
+  const isLast = stepIdx === activeSteps.length - 1
   const cardW = Math.min(352, vw - 24)
   const cardEstH = 216
 
@@ -328,7 +370,7 @@ export function GuidedTour() {
           <div className="mt-4 flex items-center justify-between gap-2">
             {/* Step progress dots */}
             <div className="flex items-center gap-1.5" aria-hidden="true">
-              {STEPS.map((s, i) => (
+              {activeSteps.map((s, i) => (
                 <span
                   key={s.id}
                   className="h-1.5 rounded-full transition-all"
