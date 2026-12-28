@@ -26,7 +26,7 @@ router = APIRouter()
 
 ALLOWED_VISIBILITY = {"private", "circle", "selected", "all"}
 ALLOWED_CIRCLES = {"family", "friends", "others"}
-ALLOWED_REACTIONS = {"♥", "🥹", "🙏", "😂", "✨"}
+ALLOWED_REACTIONS = {"♥", "🥹", "🙏", "😂", "✨", "📸"}
 
 
 def _base_lang(code: str | None) -> str:
@@ -733,7 +733,7 @@ async def _create_reply(
             wav.unlink(missing_ok=True)
 
         audio_path = f"{family['id']}/replies/{target_id}/{secrets.token_hex(8)}.{suffix}"
-        get_storage().save(audio_path, data)
+        await asyncio.to_thread(get_storage().save, audio_path, data)
     elif kind == "reaction":
         if reaction not in ALLOWED_REACTIONS:
             raise AppError("invalid_reaction", "Pick one of the supported reactions.", 400)

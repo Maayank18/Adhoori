@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { CinemaPortalViewer } from '../components/cinema/CinemaPortalViewer'
 import { TicketButton } from '../components/cinema/TicketButton'
-import { VoiceThread, type ThreadReply } from '../components/cinema/VoiceThread'
+import { VoiceThread, type ThreadReply, type VoiceReplyTranslation } from '../components/cinema/VoiceThread'
 import { AppShell } from '../components/layout/AppShell'
 import { DEMO_ME, DEMO_MEMBERS, DEMO_MEMORIES, DEMO_SEED_REPLIES } from '../demo/demoData'
 import { useSession } from '../store/session'
@@ -13,7 +13,23 @@ type Circle = 'family' | 'friends' | 'others'
 
 type RoomPayload = {
   person: { id: string; name: string; relation: string; language: string; circle: Circle; avatar?: string }
-  memories: { id: string; title: string; kind: string; status: string; photo_url: string | null; heard: boolean; audio_url?: string | null; peaks?: number[] }[]
+  memories: {
+    id: string
+    author_id?: string
+    author_name?: string
+    title: string
+    kind: string
+    status: string
+    photo_url: string | null
+    heard: boolean
+    audio_url?: string | null
+    peaks?: number[]
+    language?: string
+    transcript?: string | null
+    translations?: VoiceReplyTranslation[]
+    story_id?: string | null
+    created_at?: string
+  }[]
   shared_stories: { id: string; title: string | null; question: string; status: string; photo_url: string | null }[]
   call_story_id: string | null
   unread_notifications: number
@@ -68,6 +84,8 @@ export function PersonRoomScreen() {
         },
         memories: mems.map((m) => ({
           id: m.id,
+          author_id: m.author_id,
+          author_name: m.author_name,
           title: m.title,
           kind: m.kind,
           status: demoUnlockedIds.includes(m.id) ? 'COMPLETE' : m.status,
@@ -75,6 +93,10 @@ export function PersonRoomScreen() {
           heard: demoHeardIds.includes(m.id) || !m.unheard,
           audio_url: m.audio_url,
           peaks: m.peaks,
+          language: m.language,
+          transcript: m.transcript_original,
+          translations: m.translations,
+          created_at: '2026-12-26T08:00:00Z',
         })),
         shared_stories: mems.map((m) => ({
           id: m.id,
@@ -107,6 +129,18 @@ export function PersonRoomScreen() {
     load()
   }, [load])
 
+  // Gentle visibility-aware live polling so messages & speaking photos sync automatically on both devices!
+  useEffect(() => {
+    if (isDemo || !token || !memberId) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadReplies()
+        load()
+      }
+    }, 6000)
+    return () => window.clearInterval(timer)
+  }, [isDemo, token, memberId, loadReplies, load])
+
   const changeCircle = async (circle: Circle) => {
     if (isDemo) {
       setRoom((prev) => (prev ? { ...prev, person: { ...prev.person, circle } } : prev))
@@ -121,26 +155,44 @@ export function PersonRoomScreen() {
     load()
   }
 
-  // Merge speaking photos right into the doodle scrapbook chat stream so they feel alive in conversation!
+  // Merge both sides' speaking photos + voice replies chronologically so conversation stays alive!
   const combinedReplies = useMemo<ThreadReply[]>(() => {
     if (!room) return voiceReplies
     const photoCards: ThreadReply[] = room.memories
       .filter((m) => m.photo_url)
       .map((m) => ({
         id: `mem-${m.id}`,
+        memoryId: m.id,
         kind: 'photo',
-        author_id: room.person.id,
-        author_name: room.person.name,
-        text_content: m.title,
+        author_id: m.author_id || room.person.id,
+        author_name: m.author_name || room.person.name,
+        text_content: m.title || 'Speaking photo',
         reaction: null,
         photo_url: m.photo_url,
         audio_url: m.audio_url || null,
         peaks: m.peaks,
+        language: m.language || room.person.language || 'hi-IN',
+        transcript: m.transcript || null,
+        translations: m.translations || [],
         same_language: true,
-        created_at: '2026-12-26T08:00:00Z',
+        created_at: m.created_at || '2026-12-26T08:00:00Z',
       }))
-    return [...photoCards, ...voiceReplies]
+    return [...photoCards, ...voiceReplies].sort(
+      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+    )
   }, [room, voiceReplies])
+
+  const sendRoomPhoto = async (photoFile: File, audioBlob: Blob | null) => {
+    if (!token || !room) return
+    const form = new FormData()
+    form.append('photo', photoFile)
+    if (audioBlob) form.append('audio', audioBlob, 'speaking-photo.webm')
+    form.append('title', audioBlob ? 'Speaking photo' : 'Shared photo')
+    form.append('kind', 'open')
+    form.append('visibility', 'selected')
+    form.append('member_ids', JSON.stringify([room.person.id]))
+    await api('/memories', { token, form })
+  }
 
   return (
     <AppShell unreadCount={room?.unread_notifications || 0}>
@@ -245,19 +297,21 @@ export function PersonRoomScreen() {
           <VoiceThread
             doodle
             allowPhotos
+            isLive={!isDemo && Boolean(token)}
             endpoint={`/aangan/rooms/${room.person.id}/replies`}
             replies={combinedReplies}
             title={`Scrapbook chat with ${room.person.name}`}
             subtitle={
               isDemo
                 ? `Tap any Polaroid for 35mm film mode, or drop a voice note / photo below.`
-                : 'Share voice notes & Polaroid photos — direct audio is always free.'
+                : 'Speaking photos & voice notes stay saved privately between you two — switch language on any message.'
             }
-            emptyText={`Send ${room.person.name} a voice note or photo Polaroid to start your scrapbook.`}
+            emptyText={`Send ${room.person.name} a voice note or speaking photo to start your scrapbook.`}
             onRefresh={() => {
               loadReplies()
               load()
             }}
+            onSendPhoto={isDemo ? undefined : sendRoomPhoto}
             onLocalSend={isDemo ? (reply) => addDemoReply(`room:${room.person.id}`, reply) : undefined}
             onPhotoClick={(photoUrl) => {
               const matched = room.memories.find((m) => m.photo_url === photoUrl)

@@ -122,6 +122,19 @@ export function MemoryScreen() {
     load()
   }, [isDemo, token, navigate, load])
 
+  // Keep memory reply thread live for connected family members.
+  useEffect(() => {
+    if (isDemo || !token || !id) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        api<{ replies: ThreadReply[] }>(`/memories/${id}/replies`, { token })
+          .then((res) => setReplies(res.replies))
+          .catch(() => undefined)
+      }
+    }, 8000)
+    return () => window.clearInterval(timer)
+  }, [isDemo, token, id])
+
   const cachedMap = useMemo(() => {
     const map: Record<string, MemoryTranslation> = {}
     for (const t of memory?.translations || []) {
@@ -451,6 +464,7 @@ export function MemoryScreen() {
           {/* Voice-first reply thread */}
           <aside className="md:col-span-5">
             <VoiceThread
+              isLive={!isDemo && Boolean(token)}
               endpoint={`/memories/${memory.id}/replies`}
               replies={replies}
               title="Reply by voice"

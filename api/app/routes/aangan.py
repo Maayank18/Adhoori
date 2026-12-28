@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.auth import require_member
-from app.db import get_db, new_id, utcnow
+from app.db import get_db, loads, new_id, utcnow
 from app.errors import AppError
 from app.routes.home import can_view_memory
 from app.security import public_media_url
+from app.services.pipeline import permitted_audio
 
 router = APIRouter()
 
@@ -156,16 +157,74 @@ def person_room(member_id: str, auth: dict = Depends(require_member)):
     }
 
     memories = []
-    for m in db.query("select * from memories where family_id = ? and author_id = ? order by created_at desc", (fid, member_id)):
-        if not can_view_memory(m, me["id"], fid):
-            continue
+    # Include both their speaking photos visible to me AND photos I shared specifically with them.
+    room_rows = db.query(
+        """
+        select * from memories
+        where family_id = ? and (author_id = ? or author_id = ?)
+        order by created_at asc
+        """,
+        (fid, member_id, me["id"]),
+    )
+    for m in room_rows:
+        if m["author_id"] == member_id:
+            if not can_view_memory(m, me["id"], fid):
+                continue
+        else:
+            # Show my own speaking photos in this room only when explicitly shared with this person.
+            if (m.get("visibility") or "private") != "selected":
+                continue
+            target_row = db.one(
+                "select 1 as ok from memory_visibility where memory_id = ? and member_id = ?",
+                (m["id"], member_id),
+            )
+            if not target_row:
+                continue
+
+        pipeline = loads(m.get("pipeline_json"), {}) or {}
+        audio_url = public_media_url(pipeline["audio_path"]) if pipeline.get("audio_path") else None
+        status = m["status"]
+        story_id = m.get("story_id")
+        if story_id:
+            story = db.one("select * from stories where id = ?", (story_id,))
+            if story:
+                status = story["status"]
+                audio_map = permitted_audio(story)
+                if audio_map.get("part1"):
+                    audio_url = audio_map["part1"]["url"]
+
+        tr_rows = db.query(
+            "select language, translated_text, audio_path, peaks_json, cloned, note from memory_translations where memory_id = ?",
+            (m["id"],),
+        )
+        translations = [
+            {
+                "language": tr["language"],
+                "text": tr["translated_text"],
+                "audio_url": public_media_url(tr["audio_path"]) if tr.get("audio_path") else None,
+                "peaks": loads(tr["peaks_json"], []) or [],
+                "cloned": bool(tr.get("cloned")),
+                "note": tr.get("note"),
+            }
+            for tr in tr_rows
+        ]
+
+        safe_transcript = m.get("transcript_original") if (m["kind"] == "open" or status == "COMPLETE") else None
         memories.append(
             {
                 "id": m["id"],
+                "author_id": m["author_id"],
+                "author_name": person["name"] if m["author_id"] == member_id else me["name"],
                 "title": m["title"],
                 "kind": m["kind"],
-                "status": m["status"],
+                "status": status,
                 "photo_url": photos.get(m["photo_id"]),
+                "audio_url": audio_url,
+                "peaks": pipeline.get("peaks") or [],
+                "language": m.get("language") or "hi-IN",
+                "transcript": safe_transcript,
+                "translations": translations,
+                "story_id": story_id,
                 "heard": m["id"] in heard_ids,
                 "created_at": m["created_at"],
             }

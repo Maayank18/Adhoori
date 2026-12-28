@@ -1,8 +1,11 @@
 import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api/client'
+import { languageDisplayName } from '../../app/i18n'
 import { useRecorder } from '../../audio/useRecorder'
 import { useSession } from '../../store/session'
+import { useUniverseMode } from '../../store/universeMode'
+import { LanguageSelect } from './LanguageSelect'
 
 export type VoiceReplyTranslation = {
   language: string
@@ -15,6 +18,7 @@ export type VoiceReplyTranslation = {
 
 export type ThreadReply = {
   id: string
+  memoryId?: string
   kind: string
   author_id?: string
   author_name: string
@@ -28,6 +32,7 @@ export type ThreadReply = {
   same_language?: boolean
   transcript?: string | null
   translated?: VoiceReplyTranslation | null
+  translations?: VoiceReplyTranslation[]
   can_translate_in_voice?: boolean
   created_at: string
 }
@@ -41,7 +46,9 @@ type Props = {
   onRefresh: () => void
   onReplyUpdate?: (replyId: string, tr: VoiceReplyTranslation) => void
   onLocalSend?: (reply: ThreadReply) => void
+  onSendPhoto?: (photoFile: File, audioBlob: Blob | null) => Promise<void>
   onPhotoClick?: (photoUrl: string, title?: string) => void
+  isLive?: boolean
   maxSeconds?: number
   doodle?: boolean
   allowPhotos?: boolean
@@ -192,6 +199,7 @@ function VoiceBubble({
   reply,
   isMine,
   token,
+  isDemo,
   doodle,
   idx,
   onTranslated,
@@ -200,45 +208,80 @@ function VoiceBubble({
   reply: ThreadReply
   isMine: boolean
   token: string | null
+  isDemo: boolean
   doodle: boolean
   idx: number
   onTranslated: (replyId: string, tr: VoiceReplyTranslation) => void
   onPhotoClick?: (photoUrl: string, title?: string) => void
 }) {
-  const [localTr, setLocalTr] = useState<VoiceReplyTranslation | null>(reply.translated || null)
-  const [showTranslated, setShowTranslated] = useState<boolean>(Boolean(reply.translated))
+  const setPreferredLang = useSession((s) => s.setLanguage)
+  const [trMap, setTrMap] = useState<Record<string, VoiceReplyTranslation>>(() => {
+    const init: Record<string, VoiceReplyTranslation> = {}
+    if (reply.translated) init[reply.translated.language] = reply.translated
+    for (const t of reply.translations || []) init[t.language] = t
+    return init
+  })
+  const [activeLang, setActiveLang] = useState<string>('original')
   const [trBusy, setTrBusy] = useState(false)
   const [trError, setTrError] = useState<string | null>(null)
 
-  const activeTr = localTr || reply.translated || null
-  const useTrAudio = Boolean(showTranslated && activeTr?.audio_url)
+  const cachedByLang: Record<string, VoiceReplyTranslation> = { ...trMap }
+  if (reply.translated && !cachedByLang[reply.translated.language]) {
+    cachedByLang[reply.translated.language] = reply.translated
+  }
+  for (const t of reply.translations || []) {
+    if (!cachedByLang[t.language]) cachedByLang[t.language] = t
+  }
+
+  const activeTr = activeLang !== 'original' ? cachedByLang[activeLang] || null : null
+  const useTrAudio = Boolean(activeTr?.audio_url)
   const playSrc = useTrAudio ? activeTr!.audio_url! : reply.audio_url || ''
-  const playPeaks = useTrAudio ? activeTr!.peaks : reply.peaks
-  const canOfferTranslate = Boolean(!isMine && reply.kind === 'voice' && !reply.same_language && !activeTr)
+  const playPeaks = useTrAudio && activeTr?.peaks?.length ? activeTr.peaks : reply.peaks
+  const srcLang = reply.language || 'hi-IN'
   const tilt = doodle ? (idx % 2 === 0 ? '-rotate-[0.45deg]' : 'rotate-[0.45deg]') : ''
 
-  const requestTranslation = async () => {
+  const switchLang = async (target: string) => {
+    setTrError(null)
+    if (target === 'original' || target === srcLang) {
+      setActiveLang('original')
+      return
+    }
+    setPreferredLang(target)
+    if (cachedByLang[target]) {
+      setActiveLang(target)
+      return
+    }
+    if (isDemo) {
+      setTrError(
+        `Demo includes pre-cached previews. Switch to My World for live Sarvam Translate in ${languageDisplayName(target, true)}.`,
+      )
+      return
+    }
     if (!token || trBusy) return
     setTrBusy(true)
-    setTrError(null)
     try {
-      const res = await api<VoiceReplyTranslation & { skipped?: boolean }>(`/replies/${reply.id}/translate`, {
+      const url = reply.memoryId
+        ? `/memories/${reply.memoryId}/translate`
+        : `/replies/${reply.id}/translate`
+      const res = await api<VoiceReplyTranslation & { skipped?: boolean }>(url, {
         token,
-        body: { mode: reply.can_translate_in_voice ? 'voice' : 'text' },
+        body: { language: target, mode: reply.can_translate_in_voice ? 'voice' : 'text' },
       })
-      if (!res.skipped) {
-        const next: VoiceReplyTranslation = {
-          language: res.language,
-          text: res.text,
-          audio_url: res.audio_url,
-          peaks: res.peaks || [],
-          cloned: Boolean(res.cloned),
-          note: res.note,
-        }
-        setLocalTr(next)
-        setShowTranslated(true)
-        onTranslated(reply.id, next)
+      if (res.skipped) {
+        setActiveLang('original')
+        return
       }
+      const next: VoiceReplyTranslation = {
+        language: res.language,
+        text: res.text,
+        audio_url: res.audio_url,
+        peaks: res.peaks || [],
+        cloned: Boolean(res.cloned),
+        note: res.note,
+      }
+      setTrMap((prev) => ({ ...prev, [next.language]: next }))
+      setActiveLang(next.language)
+      onTranslated(reply.id, next)
     } catch (err) {
       setTrError(err instanceof Error ? err.message : 'Could not translate right now.')
     } finally {
@@ -251,14 +294,17 @@ function VoiceBubble({
     return (
       <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
         <div
-          className={`relative max-w-[270px] rounded-lg border-2 border-[#D8C7A5]/75 bg-[#F6EFE2] p-2.5 pb-3 text-[#231B15] shadow-[0_14px_34px_rgba(0,0,0,0.45)] transition-transform hover:rotate-0 ${
-            idx % 2 === 0 ? '-rotate-[1.5deg]' : 'rotate-[1.4deg]'
-          }`}
+          className={`relative w-full max-w-[290px] rounded-xl border-2 p-2.5 pb-3 text-[#231B15] shadow-[0_14px_34px_rgba(0,0,0,0.45)] transition-transform hover:rotate-0 ${
+            isMine
+              ? 'border-[#F2A33A]/80 bg-[#FBF2E1]'
+              : 'border-[#D8C7A5]/80 bg-[#F6EFE2]'
+          } ${idx % 2 === 0 ? '-rotate-[1.1deg]' : 'rotate-[1.1deg]'}`}
         >
           {/* Decorative washi tape strip */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -top-2.5 left-1/2 h-4 w-14 -translate-x-1/2 -rotate-2 rounded-xs bg-[#F2A33A]/75 opacity-85 shadow-sm"
+            className="pointer-events-none absolute -top-2.5 left-1/2 h-4 w-14 -translate-x-1/2 -rotate-2 rounded-xs opacity-90 shadow-sm"
+            style={{ backgroundColor: isMine ? '#F2A33A' : '#6FD4C5' }}
           />
           <button
             type="button"
@@ -277,16 +323,41 @@ function VoiceBubble({
             </span>
             {reply.audio_url && (
               <span className="rounded-full bg-[#8E2F2A] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#F6EFE2]">
-                Voice attached
+                Speaking photo
               </span>
             )}
           </div>
           {reply.text_content && (
-            <p className="mt-1 px-0.5 text-xs leading-snug text-[#34281E]">{reply.text_content}</p>
+            <p className="mt-1 px-0.5 text-xs font-medium leading-snug text-[#2E2219]">{reply.text_content}</p>
           )}
           {reply.audio_url && (
-            <div className="mt-2 rounded-xl bg-[#0E0F22] px-2.5 py-2">
+            <div className="mt-2 grid gap-2 rounded-xl bg-[#0E0F22] p-2.5">
               <MiniWavePlayer src={playSrc} peaks={playPeaks} durationMs={reply.duration_ms} isMine={isMine} />
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#F6B95E]/85">
+                  {activeTr
+                    ? `${languageDisplayName(activeTr.language, true)} · Sarvam`
+                    : `Original · ${languageDisplayName(srcLang, true)}`}
+                </span>
+                <LanguageSelect
+                  variant="pill"
+                  busy={trBusy}
+                  value={activeLang}
+                  originalCode={srcLang}
+                  excludeCode={srcLang}
+                  cachedCodes={Object.keys(cachedByLang)}
+                  ariaLabel="Switch speaking photo language while listening"
+                  title="Switch language right here · Powered by Sarvam Translate"
+                  className="!h-7"
+                  onChange={(code) => void switchLang(code)}
+                />
+              </div>
+              {activeTr?.text && (
+                <p className="rounded-lg bg-[#1B1C3A]/85 px-2.5 py-1.5 text-[11px] leading-relaxed text-[#F6EFE2]/92">
+                  {activeTr.text}
+                </p>
+              )}
+              {trError && <p className="text-[10px] text-[#F09A88]">{trError}</p>}
             </div>
           )}
         </div>
@@ -297,21 +368,21 @@ function VoiceBubble({
   return (
     <div className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
       <div
-        className={`relative w-full max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.28)] sm:max-w-[78%] ${tilt} ${
+        className={`relative w-full max-w-[92%] rounded-2xl px-3.5 py-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.28)] sm:max-w-[82%] ${tilt} ${
           isMine ? 'rounded-br-sm' : 'rounded-bl-sm'
         } ${doodle ? 'border-2 border-dashed' : 'border'}`}
         style={{
-          borderColor: isMine ? 'rgba(242,163,58,0.52)' : 'rgba(246,239,226,0.24)',
-          backgroundColor: isMine ? 'rgba(58,42,26,0.88)' : 'rgba(24,26,52,0.9)',
+          borderColor: isMine ? 'rgba(242,163,58,0.55)' : 'rgba(246,239,226,0.26)',
+          backgroundColor: isMine ? 'rgba(58,42,26,0.9)' : 'rgba(24,26,52,0.92)',
         }}
       >
-        <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <span className={`text-[11px] font-bold ${isMine ? 'text-[#F8C268]' : 'text-[#8DE6D8]'}`}>
             {isMine ? 'You' : reply.author_name}
           </span>
-          {activeTr && showTranslated && (
+          {activeTr && (
             <span className="rounded-full border border-[#F2A33A]/40 bg-[#F2A33A]/15 px-2 py-0.5 text-[10px] font-semibold text-[#F6B95E]">
-              {activeTr.cloned ? `In ${reply.author_name}’s voice` : 'Translated'}
+              {activeTr.cloned ? `In ${reply.author_name}’s voice` : `${languageDisplayName(activeTr.language, true)} · Sarvam`}
             </span>
           )}
         </div>
@@ -324,40 +395,45 @@ function VoiceBubble({
           <MiniWavePlayer src={playSrc} peaks={playPeaks} durationMs={reply.duration_ms} isMine={isMine} />
         )}
 
-        {activeTr && showTranslated && activeTr.text && (
-          <p className="mt-2 rounded-xl bg-[#0E0F22]/75 px-2.5 py-1.5 text-xs leading-relaxed text-[#F6EFE2]/88">
+        {activeTr?.text && (
+          <p className="mt-2 rounded-xl bg-[#0E0F22]/80 px-2.5 py-1.5 text-xs leading-relaxed text-[#F6EFE2]/92">
             {activeTr.text}
           </p>
         )}
 
-        {activeTr && showTranslated && activeTr.note && (
+        {activeTr?.note && (
           <p className="mt-1 text-[10px] text-[#F6EFE2]/55">{activeTr.note}</p>
         )}
 
-        {(canOfferTranslate || activeTr) && (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {activeTr ? (
-              <button
-                type="button"
-                onClick={() => setShowTranslated((prev) => !prev)}
-                className="rounded-full border border-[#F6EFE2]/18 bg-[#1B1C3A]/85 px-2.5 py-0.5 text-[11px] font-semibold text-[#F6EFE2]/85 transition-colors hover:border-[#F2A33A]/55"
-              >
-                {showTranslated ? 'Play original' : activeTr.cloned ? 'Hear translated' : 'Show translation'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={trBusy}
-                onClick={() => void requestTranslation()}
-                className="rounded-full border border-[#F2A33A]/45 bg-[#F2A33A]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#F6B95E] transition-colors hover:bg-[#F2A33A]/22 disabled:opacity-50"
-              >
-                {trBusy
-                  ? 'Translating…'
-                  : reply.can_translate_in_voice
-                    ? `Translate in ${reply.author_name}’s voice`
-                    : 'Translate text'}
-              </button>
-            )}
+        {/* Inline 10-Language switcher right on every voice note so either person can switch mid-conversation */}
+        {reply.kind === 'voice' && playSrc && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <LanguageSelect
+                variant="pill"
+                busy={trBusy}
+                value={activeLang}
+                originalCode={srcLang}
+                excludeCode={srcLang}
+                cachedCodes={Object.keys(cachedByLang)}
+                ariaLabel="Switch voice message language (Sarvam Translate)"
+                title="Switch Indian language mid-conversation · Powered by Sarvam"
+                className="!h-7"
+                onChange={(code) => void switchLang(code)}
+              />
+              {activeTr && (
+                <button
+                  type="button"
+                  onClick={() => setActiveLang('original')}
+                  className="rounded-full border border-[#F6EFE2]/20 bg-[#1B1C3A]/85 px-2.5 py-0.5 text-[10px] font-semibold text-[#F6EFE2]/85 hover:border-[#F2A33A]"
+                >
+                  Original
+                </button>
+              )}
+            </div>
+            <span className="text-[9px] text-[#F6EFE2]/45">
+              {activeTr ? 'Sarvam Translate' : languageDisplayName(srcLang, true)}
+            </span>
           </div>
         )}
 
@@ -376,13 +452,16 @@ export function VoiceThread({
   onRefresh,
   onReplyUpdate,
   onLocalSend,
+  onSendPhoto,
   onPhotoClick,
+  isLive = false,
   maxSeconds = 35,
   doodle = true,
   allowPhotos = true,
 }: Props) {
   const token = useSession((s) => s.token)
   const myId = useSession((s) => s.memberId)
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
   const reduce = useReducedMotion()
   const recorder = useRecorder()
 
@@ -473,14 +552,17 @@ export function VoiceThread({
     setError(null)
     try {
       if (hasPhoto && pickedPhoto) {
-        // Upload as a speaking photo memory in live mode so it's safely persisted!
-        const form = new FormData()
-        form.append('photo', pickedPhoto.file)
-        if (recorder.blob) form.append('audio', recorder.blob, 'reply.webm')
-        form.append('title', 'Shared moment')
-        form.append('kind', 'open')
-        form.append('visibility', 'all')
-        await api('/memories', { token, form })
+        if (onSendPhoto) {
+          await onSendPhoto(pickedPhoto.file, recorder.blob || null)
+        } else {
+          const form = new FormData()
+          form.append('photo', pickedPhoto.file)
+          if (recorder.blob) form.append('audio', recorder.blob, 'reply.webm')
+          form.append('title', 'Speaking photo')
+          form.append('kind', 'open')
+          form.append('visibility', 'all')
+          await api('/memories', { token, form })
+        }
         setPickedPhoto(null)
         recorder.reset()
         onRefresh()
@@ -512,9 +594,17 @@ export function VoiceThread({
           <h2 className="display text-2xl leading-tight text-[#F6EFE2]">{title}</h2>
           <p className="text-[11px] text-[#F6EFE2]/65">{subtitle}</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F2A33A]/35 bg-[#F2A33A]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F8C268]">
-          Voice &amp; Photos Only
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {isLive && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#6FD4C5]/40 bg-[#0D2326]/85 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#9EF0E3]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#6FD4C5]" />
+              Live · auto-syncs
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F2A33A]/35 bg-[#F2A33A]/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F8C268]">
+            Voice &amp; Photos Only
+          </span>
+        </div>
       </div>
 
       {/* Scrapbook chat timeline */}
@@ -547,6 +637,7 @@ export function VoiceThread({
               doodle={doodle}
               isMine={Boolean((myId && r.author_id === myId) || (onLocalSend && r.author_id === 'demo-mayank'))}
               token={token}
+              isDemo={isDemo}
               onTranslated={(id, tr) => onReplyUpdate?.(id, tr)}
               onPhotoClick={onPhotoClick}
             />
@@ -590,20 +681,31 @@ export function VoiceThread({
 
       {/* Sticker Reaction Row + Voice & Photo ONLY Composer Dock */}
       <div className="border-t border-dashed border-[#F6EFE2]/18 bg-[#0D0E20]/88 px-4 py-3.5 backdrop-blur-md sm:px-5">
-        {/* Quick Doodle Sticker Reactions */}
-        <div className="mb-3 flex flex-wrap items-center gap-1.5">
-          {REACTIONS.map((emoji) => (
+        {/* Quick Doodle Sticker Reactions + Speaking Photo activity shortcut */}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {REACTIONS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                disabled={busy}
+                onClick={() => void sendReaction(emoji)}
+                aria-label={`React with ${emoji}`}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-[#F6EFE2]/22 bg-[#1B1C3A]/75 text-sm transition-transform hover:scale-110 hover:border-[#F2A33A] active:scale-95"
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+          {allowPhotos && !pickedPhoto && !recorder.recording && (
             <button
-              key={emoji}
               type="button"
-              disabled={busy}
-              onClick={() => void sendReaction(emoji)}
-              aria-label={`React with ${emoji}`}
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-[#F6EFE2]/22 bg-[#1B1C3A]/75 text-sm transition-transform hover:scale-110 hover:border-[#F2A33A] active:scale-95"
+              onClick={() => fileInputRef.current?.click()}
+              className="rounded-full border border-[#6FD4C5]/40 bg-[#0D2326]/75 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#9EF0E3] transition-colors hover:border-[#6FD4C5]"
             >
-              {emoji}
+              + Photo + Voice Story
             </button>
-          ))}
+          )}
         </div>
 
         {/* Recorded voice ready state */}
