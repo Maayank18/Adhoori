@@ -2,8 +2,10 @@ import { motion, useReducedMotion } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
+import { languageDisplayName } from '../app/i18n'
 import { Curtains } from '../components/cinema/Curtains'
 import { FilmFrame } from '../components/cinema/FilmFrame'
+import { LanguageSelect } from '../components/cinema/LanguageSelect'
 import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { Subtitle, type SubtitleCue } from '../components/cinema/Subtitle'
 import { TicketButton } from '../components/cinema/TicketButton'
@@ -98,9 +100,56 @@ export function SampleScreen() {
   const [simCalling, setSimCalling] = useState(false)
   const [simSeconds, setSimSeconds] = useState(0)
   const [unlocked, setUnlocked] = useState(false)
-  const [showOriginal, setShowOriginal] = useState(false)
-  const [showEnglish, setShowEnglish] = useState(false)
+  const [selectedLang, setSelectedLang] = useState<string>('hi-IN')
+  const [trCache, setTrCache] = useState<Record<string, { question: string; part1: string; part2: string }>>({
+    'hi-IN': {
+      question: STATIC_SAMPLE.question,
+      part1: STATIC_SAMPLE.transcript_part1,
+      part2: STATIC_SAMPLE.transcript_part2,
+    },
+    'ta-IN': {
+      question: 'பாட்டி, திருமண நாளில் என்ன நடந்தது?',
+      part1: ORIGINAL_TA_PART1,
+      part2: 'அவர் கையில் ஒரு சிறிய பெட்டி இருந்தது. உள்ளே என் பாட்டி எழுதிய கடிதம் இருந்தது.',
+    },
+    'en-IN': {
+      question: 'Nani, what happened on the wedding day?',
+      part1: EN_PART1,
+      part2: EN_PART2,
+    },
+  })
+  const [trBusy, setTrBusy] = useState(false)
+  const [trError, setTrError] = useState<string | null>(null)
   const [showAudioNote, setShowAudioNote] = useState(false)
+  const showOriginal = selectedLang === 'ta-IN'
+
+  const handleLangChange = async (code: string) => {
+    setTrError(null)
+    if (trCache[code]) {
+      setSelectedLang(code)
+      return
+    }
+    setTrBusy(true)
+    try {
+      const res = await api<{ language: string; question: string; part1: string; part2: string }>(
+        '/sample/translate',
+        { body: { language: code }, retries: 0 },
+      )
+      setTrCache((prev) => ({
+        ...prev,
+        [res.language]: { question: res.question, part1: res.part1, part2: res.part2 },
+      }))
+      setSelectedLang(res.language)
+    } catch (err) {
+      setTrError(
+        err instanceof Error
+          ? err.message
+          : `Could not translate into ${languageDisplayName(code, true)} right now.`,
+      )
+    } finally {
+      setTrBusy(false)
+    }
+  }
 
   useEffect(() => {
     // Opportunistically refresh from backend if awake; static CDN audio already plays immediately.
@@ -134,23 +183,10 @@ export function SampleScreen() {
     return () => window.clearInterval(timer)
   }, [simCalling])
 
-  const part1Sentences = useMemo(
-    () => splitSentences(showOriginal ? ORIGINAL_TA_PART1 : showEnglish ? EN_PART1 : sample.transcript_part1 || ''),
-    [showOriginal, showEnglish, sample.transcript_part1],
-  )
-  const part2Sentences = useMemo(
-    () => splitSentences(showEnglish ? EN_PART2 : sample.transcript_part2 || ''),
-    [showEnglish, sample.transcript_part2],
-  )
-  const activeText = unlocked
-    ? showEnglish
-      ? EN_PART2
-      : sample.transcript_part2 || ''
-    : showOriginal
-      ? ORIGINAL_TA_PART1
-      : showEnglish
-        ? EN_PART1
-        : sample.transcript_part1 || ''
+  const activeTr = trCache[selectedLang] || trCache['hi-IN']
+  const part1Sentences = useMemo(() => splitSentences(activeTr.part1 || sample.transcript_part1 || ''), [activeTr.part1, sample.transcript_part1])
+  const part2Sentences = useMemo(() => splitSentences(activeTr.part2 || sample.transcript_part2 || ''), [activeTr.part2, sample.transcript_part2])
+  const activeText = unlocked ? activeTr.part2 || sample.transcript_part2 || '' : activeTr.part1 || sample.transcript_part1 || ''
   const cues = useMemo(() => buildTimedCues(activeText, duration), [activeText, duration])
 
   const audioSrc =
@@ -165,7 +201,7 @@ export function SampleScreen() {
   const replay = () => {
     setCliff(false)
     setUnlocked(false)
-    setShowOriginal(false)
+    setSelectedLang('hi-IN')
     setSimSeconds(0)
     setCue(null)
     setCueIndex(-1)
@@ -211,68 +247,40 @@ export function SampleScreen() {
             <h1 className="display text-[36px] leading-none text-[#F6EFE2]">{sample.title}</h1>
             <p className="mt-2 text-sm text-[#F6EFE2]/75">
               <span className="font-semibold text-[#F2A33A]">{sample.asker_name || 'Riya'} asks:</span>{' '}
-              {sample.question}
+              {activeTr.question || sample.question}
             </p>
           </div>
         </div>
 
-        {/* Compact Multilingual Cinema Bar */}
+        {/* Full 10-Indian-Language Sarvam Dropdown */}
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <span className="translated-label">
             {showOriginal
               ? 'Original Tamil · Bulbul v4'
               : unlocked
                 ? 'Second half · Unlocked (simulated)'
-                : sample.using_real_audio
+                : selectedLang === 'hi-IN'
                   ? 'Hindi narration · Bulbul v4'
-                  : 'Sample preview'}
+                  : `${languageDisplayName(selectedLang, true)} · Sarvam Translate`}
           </span>
-          <div className="inline-flex items-center gap-1 rounded-full border border-[#F6EFE2]/16 bg-[#0E0F22]/75 p-0.5">
+          <LanguageSelect
+            variant="pill"
+            busy={trBusy}
+            value={selectedLang}
+            cachedCodes={Object.keys(trCache)}
+            ariaLabel="Switch sample story language (all 10 Indian languages powered by Sarvam)"
+            title="Switch across all 10 Indian languages · Powered by Sarvam Translate"
+            onChange={(code) => void handleLangChange(code)}
+          />
+          {selectedLang !== 'hi-IN' && (
             <button
               type="button"
-              onClick={() => {
-                setShowOriginal(false)
-                setShowEnglish(false)
-              }}
-              className="rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors"
-              style={{
-                backgroundColor: !showOriginal && !showEnglish ? '#F2A33A' : 'transparent',
-                color: !showOriginal && !showEnglish ? '#0E0F22' : 'rgba(246,239,226,0.78)',
-              }}
+              onClick={() => setSelectedLang('hi-IN')}
+              className="rounded-full border border-[#F6EFE2]/22 bg-[#0E0F22]/75 px-2.5 py-1 text-[11px] font-semibold text-[#F6EFE2]/82 hover:border-[#F2A33A]"
             >
-              हिन्दी
+              Hindi voice
             </button>
-            {sample.original_url && (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowOriginal(true)
-                  setShowEnglish(false)
-                }}
-                className="rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors"
-                style={{
-                  backgroundColor: showOriginal ? '#F2A33A' : 'transparent',
-                  color: showOriginal ? '#0E0F22' : 'rgba(246,239,226,0.78)',
-                }}
-              >
-                தமிழ்
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setShowOriginal(false)
-                setShowEnglish(true)
-              }}
-              className="rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors"
-              style={{
-                backgroundColor: showEnglish ? '#F2A33A' : 'transparent',
-                color: showEnglish ? '#0E0F22' : 'rgba(246,239,226,0.78)',
-              }}
-            >
-              English
-            </button>
-          </div>
+          )}
           {sample.using_real_audio === false && (
             <button
               type="button"
@@ -283,6 +291,7 @@ export function SampleScreen() {
             </button>
           )}
         </div>
+        {trError && <p className="mt-2 text-xs text-[#F09A88]">{trError}</p>}
 
         {sample.using_real_audio === false && showAudioNote && (
           <p className="mt-2.5 rounded-xl border border-[#F2A33A]/30 bg-[#1B1C3A]/90 px-3.5 py-2.5 text-xs leading-relaxed text-[#F6EFE2]/85">

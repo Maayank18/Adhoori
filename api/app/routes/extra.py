@@ -3,11 +3,13 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel
 
 from app.auth import require_family
 from app.db import get_db, new_id, utcnow
 from app.errors import AppError
 from app.security import is_consent_media_path, public_media_url, verify_media
+from app.services import sarvam
 from app.services.budget import today_usage
 from app.services.sarvam import delete_voice, transcribe_wav, understand_command
 from app.storage import check_audio, get_storage
@@ -175,6 +177,54 @@ def _find_sample_asset(fixtures_dir: Path, stem: str) -> Path | None:
 
 
 _SAMPLE_CACHE: dict | None = None
+_SAMPLE_TR_CACHE: dict[str, dict] = {}
+_VALID_SAMPLE_LANGS = {"hi-IN", "ta-IN", "te-IN", "bn-IN", "mr-IN", "gu-IN", "kn-IN", "ml-IN", "pa-IN", "en-IN"}
+
+
+class SampleTranslateRequest(BaseModel):
+    language: str = "en-IN"
+
+
+@router.post("/sample/translate")
+def translate_sample_story(body: SampleTranslateRequest):
+    """Cached public translation of the tiny sample story into all 10 Indian languages."""
+    from app.fixtures.sample import SAMPLE_STORY
+
+    lang = (body.language or "en-IN").strip()
+    if lang not in _VALID_SAMPLE_LANGS:
+        raise AppError("unsupported_language", "Please pick one of the 10 supported Indian languages.", 400)
+
+    if lang == "hi-IN":
+        return {
+            "language": "hi-IN",
+            "question": SAMPLE_STORY["question_hi"],
+            "part1": SAMPLE_STORY["part1_hi"],
+            "part2": SAMPLE_STORY["part2_hi"],
+            "cached": True,
+        }
+    if lang == "ta-IN":
+        return {
+            "language": "ta-IN",
+            "question": SAMPLE_STORY["question_ta"],
+            "part1": SAMPLE_STORY["original_ta"].split("அவர் கையில்")[0].strip(),
+            "part2": "அவர் கையில் " + SAMPLE_STORY["original_ta"].split("அவர் கையில்")[1].strip()
+            if "அவர் கையில்" in SAMPLE_STORY["original_ta"]
+            else "",
+            "cached": True,
+        }
+    if lang in _SAMPLE_TR_CACHE:
+        return {**_SAMPLE_TR_CACHE[lang], "cached": True}
+
+    settings = get_settings()
+    if settings.mock_ai:
+        raise AppError("mock_mode", "Live translation requires Sarvam AI to be enabled.", 503)
+
+    q_tr = sarvam.translate_text(SAMPLE_STORY["question_hi"], source="hi-IN", target=lang, names=["Riya", "Nani"])
+    p1_tr = sarvam.translate_text(SAMPLE_STORY["part1_hi"], source="hi-IN", target=lang, names=["Nani"])
+    p2_tr = sarvam.translate_text(SAMPLE_STORY["part2_hi"], source="hi-IN", target=lang, names=["Nani"])
+    entry = {"language": lang, "question": q_tr, "part1": p1_tr, "part2": p2_tr}
+    _SAMPLE_TR_CACHE[lang] = entry
+    return {**entry, "cached": False}
 
 
 @router.get("/sample")

@@ -2,10 +2,12 @@ import { motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
+import { languageDisplayName } from '../app/i18n'
 import { Countdown } from '../components/cinema/Countdown'
 import { Curtains } from '../components/cinema/Curtains'
 import { FilmFrame } from '../components/cinema/FilmFrame'
 import { KenBurns } from '../components/cinema/KenBurns'
+import { LanguageSelect } from '../components/cinema/LanguageSelect'
 import { ReelPlayer, type ReelPlayerHandle } from '../components/cinema/ReelPlayer'
 import { Subtitle, type SubtitleCue } from '../components/cinema/Subtitle'
 import { TicketButton } from '../components/cinema/TicketButton'
@@ -108,6 +110,10 @@ export function StoryScreen() {
   const [error, setError] = useState<string | null>(null)
   const [phase, dispatch] = useReducer(phaseReducer, 'loading')
   const [original, setOriginal] = useState(false)
+  const [trLang, setTrLang] = useState<string>('default')
+  const [trMap, setTrMap] = useState<Record<string, { part1: string; part2: string | null }>>({})
+  const [trBusy, setTrBusy] = useState(false)
+  const [trError, setTrError] = useState<string | null>(null)
   const [cue, setCue] = useState<SubtitleCue | null>(null)
   const [cueIndex, setCueIndex] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -453,14 +459,52 @@ export function StoryScreen() {
                         }
                       }}
                     />
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         className="btn secondary !min-h-10 !px-4 !text-sm"
-                        onClick={switchLanguage}
+                        onClick={() => {
+                          setTrLang('default')
+                          switchLanguage()
+                        }}
                       >
                         {original ? 'Translated' : 'Original'}
                       </button>
+                      <LanguageSelect
+                        variant="pill"
+                        busy={trBusy}
+                        value={trLang === 'default' ? '' : trLang}
+                        cachedCodes={Object.keys(trMap)}
+                        placeholder="All 10 Indian languages…"
+                        ariaLabel="Translate story letter (Sarvam Translate)"
+                        title="Switch letter & captions to any Indian language · Powered by Sarvam Translate"
+                        className="!h-10"
+                        onChange={(code) => {
+                          if (!code || !token || !story) return
+                          setTrError(null)
+                          if (trMap[code]) {
+                            setTrLang(code)
+                            return
+                          }
+                          setTrBusy(true)
+                          api<{ language: string; part1: string; part2: string | null }>(
+                            `/stories/${story.id}/translate`,
+                            { token, body: { language: code } },
+                          )
+                            .then((res) => {
+                              setTrMap((prev) => ({ ...prev, [res.language]: { part1: res.part1, part2: res.part2 } }))
+                              setTrLang(res.language)
+                            })
+                            .catch((err) =>
+                              setTrError(
+                                err instanceof Error
+                                  ? err.message
+                                  : `Could not translate into ${languageDisplayName(code, true)} right now.`,
+                              ),
+                            )
+                            .finally(() => setTrBusy(false))
+                        }}
+                      />
                       {story.status === 'COMPLETE' && (
                         <button
                           type="button"
@@ -474,6 +518,7 @@ export function StoryScreen() {
                         </button>
                       )}
                     </div>
+                    {trError && <p className="mt-2 text-xs text-[#F09A88]">{trError}</p>}
                   </div>
                 )}
 
@@ -499,7 +544,11 @@ export function StoryScreen() {
                         </span>
                       </div>
                       <p className="text-[17px] leading-[1.75] text-[#241C16]/92">
-                        {original ? story.transcript_original_part1 : story.transcript_part1}
+                        {trLang !== 'default' && trMap[trLang]
+                          ? trMap[trLang].part1
+                          : original
+                            ? story.transcript_original_part1
+                            : story.transcript_part1}
                       </p>
                       {story.status === 'COMPLETE' && story.transcript_part2 ? (
                         <div className="mt-4 border-t border-dashed border-[#5E8C6A]/50 pt-4">
@@ -507,7 +556,9 @@ export function StoryScreen() {
                             Unlocked ending
                           </p>
                           <p className="text-[17px] leading-[1.75] text-[#241C16]">
-                            {story.transcript_part2}
+                            {trLang !== 'default' && trMap[trLang]?.part2
+                              ? trMap[trLang].part2
+                              : story.transcript_part2}
                           </p>
                         </div>
                       ) : story.suspense !== false ? (

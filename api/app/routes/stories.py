@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile
+from pydantic import BaseModel
 
 from app.auth import require_family
 from app.config import get_settings
@@ -8,6 +9,7 @@ from app.db import dumps, get_db, loads, new_id, utcnow
 from app.errors import AppError
 from app.models.schemas import StoryCreate
 from app.security import hash_token, new_token
+from app.services import sarvam
 from app.services.pipeline import permitted_audio, process_story
 
 router = APIRouter()
@@ -223,6 +225,52 @@ def retry_story(story_id: str, background: BackgroundTasks, family: dict = Depen
     db.execute("update stories set status = ?, error = null where id = ?", ("RECORDED", story_id))
     background.add_task(process_story, story_id)
     return {"id": story_id, "status": "PROCESSING"}
+
+
+class StoryTranslateRequest(BaseModel):
+    language: str = "hi-IN"
+
+
+@router.post("/stories/{story_id}/translate")
+def translate_story(story_id: str, body: StoryTranslateRequest, family: dict = Depends(require_family)):
+    """Cached multi-language translation for a story's letter card (never leaks locked Part 2)."""
+    db = get_db()
+    story = db.one("select * from stories where id = ? and family_id = ?", (story_id, family["id"]))
+    if not story:
+        raise AppError("not_found", "Story not found.", 404)
+    target = (body.language or "hi-IN").strip()
+    is_complete = story["status"] == "COMPLETE"
+    src_p1 = (story.get("translated_part1") or story.get("transcript_part1") or "").strip()
+    src_p2 = (story.get("translated_part2") or story.get("transcript_part2") or "").strip() if is_complete else ""
+    if not src_p1:
+        raise AppError("not_ready", "This story does not have a transcript yet.", 409)
+
+    pipeline = loads(story.get("pipeline_json"), {}) or {}
+    cache = pipeline.get("translations") or {}
+    cached_entry = cache.get(target)
+    if isinstance(cached_entry, dict) and cached_entry.get("part1"):
+        if not is_complete or cached_entry.get("part2"):
+            return {
+                "language": target,
+                "part1": cached_entry["part1"],
+                "part2": cached_entry.get("part2") if is_complete else None,
+                "cached": True,
+            }
+
+    asker = db.one("select language from members where id = ?", (story["asker_id"],))
+    src_lang = (asker or {}).get("language") or "hi-IN"
+    names = [m["name"] for m in db.query("select name from members where family_id = ?", (family["id"],))]
+
+    tr_p1 = sarvam.translate_text(src_p1, source=src_lang, target=target, names=names, family_id=family["id"])
+    tr_p2 = (
+        sarvam.translate_text(src_p2, source=src_lang, target=target, names=names, family_id=family["id"])
+        if is_complete and src_p2
+        else None
+    )
+    cache[target] = {"part1": tr_p1, "part2": tr_p2}
+    pipeline["translations"] = cache
+    db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))
+    return {"language": target, "part1": tr_p1, "part2": tr_p2, "cached": False}
 
 
 def _wa_text(name: str, link: str) -> str:
