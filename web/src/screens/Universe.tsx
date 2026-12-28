@@ -72,7 +72,9 @@ export function UniverseScreen() {
         })
       }
       setPeople(grouped)
-      setUnread(3)
+      setUnread(
+        DEMO_MEMORIES.filter((m) => m.author_id !== 'demo-mayank' && m.unheard && !demoHeardIds.includes(m.id)).length,
+      )
       const targetPerson = params.get('person')
       if (targetPerson) {
         const pIndex = grouped.findIndex((p) => p.id === targetPerson)
