@@ -30,6 +30,7 @@ export type CinemaMemoryItem = {
   }>
   follow_up?: string | null
   prism_tone?: string | null
+  story_id?: string | null
 }
 
 type Props = {
@@ -143,31 +144,34 @@ export function CinemaPortalViewer({
           try {
             const detail = await api<{
               id: string
-              author_name: string
+              author?: { id: string; name: string; relation?: string; language?: string } | null
               title: string
               kind: 'open' | 'adhoori'
               status: string
               photo_url: string | null
-              audio?: { part1?: { url: string; peaks?: number[] }; part2?: { url: string } }
+              audio_url: string | null
+              peaks?: number[]
               language?: string
               transcript_original?: string | null
-              follow_up?: string | null
-              prism_tone?: string | null
+              transcript?: string | null
+              translations?: CinemaMemoryItem['translations']
+              story?: { id: string; status: string; follow_up?: string | null } | null
             }>(`/memories/${m.id}`, { token })
             return {
               id: detail.id,
-              author_name: detail.author_name || personName,
+              author_name: detail.author?.name || personName,
               title: detail.title || m.title || `${personName}’s memory`,
               kind: detail.kind || (m.kind as 'open' | 'adhoori') || 'open',
               status: detail.status || m.status,
               photo_url: detail.photo_url || m.photo_url,
-              audio_url: detail.audio?.part1?.url || null,
-              peaks: detail.audio?.part1?.peaks || [],
+              audio_url: detail.audio_url || null,
+              peaks: detail.peaks || [],
               language: detail.language || 'hi-IN',
-              transcript: detail.transcript_original || '',
-              translations: [],
-              follow_up: detail.follow_up || null,
-              prism_tone: detail.prism_tone || null,
+              transcript: detail.transcript_original || detail.transcript || '',
+              translations: detail.translations || [],
+              follow_up: detail.story?.follow_up || null,
+              prism_tone: null,
+              story_id: detail.story?.id || null,
             } satisfies CinemaMemoryItem
           } catch {
             return {
@@ -244,13 +248,16 @@ export function CinemaPortalViewer({
     }
   }, [open, personId, previewOnly, reduce])
 
-  // Mark demo memory as heard once unveiled
+  // Mark memory as heard once unveiled (both Demo and Live My World)
   const active = memories[index] || null
   useEffect(() => {
-    if (phase === 'playing' && isDemo && active?.id) {
+    if (phase !== 'playing' || !active?.id) return
+    if (isDemo) {
       markDemoHeard(active.id)
+    } else if (token) {
+      void api(`/memories/${active.id}/heard`, { token, method: 'POST' }).catch(() => undefined)
     }
-  }, [phase, isDemo, active?.id, markDemoHeard])
+  }, [phase, isDemo, token, active?.id, markDemoHeard])
 
   // Keyboard navigation: Esc closes, Left/Right flips memories inside the 35mm frame
   useEffect(() => {
@@ -304,6 +311,7 @@ export function CinemaPortalViewer({
     setTrBusy(true)
     try {
       const res = await api<{
+        skipped?: boolean
         language: string
         text: string
         audio_url: string | null
@@ -311,6 +319,10 @@ export function CinemaPortalViewer({
         cloned: boolean
         note?: string | null
       }>(`/memories/${active.id}/translate`, { token, body: { language: target } })
+      if (res.skipped) {
+        setActiveLang('original')
+        return
+      }
       setMemories((prev) =>
         prev.map((m) =>
           m.id === active.id
@@ -337,7 +349,7 @@ export function CinemaPortalViewer({
       }, 1150)
       return
     }
-    if (onOpenCall) onOpenCall(active.id)
+    if (onOpenCall && active.story_id) onOpenCall(active.story_id)
     else onOpenChat(personId)
   }
 

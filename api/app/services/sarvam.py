@@ -28,6 +28,13 @@ def _client(timeout_s: float = 45.0):
     return SarvamAI(api_subscription_key=settings.sarvam_api_key, timeout=timeout_s)
 
 
+def _get_client(timeout_s: float = 45.0):
+    try:
+        return _client(timeout_s=timeout_s)
+    except TypeError:
+        return _client()
+
+
 def _is_transient_ai_error(exc: Exception) -> bool:
     name = type(exc).__name__.lower()
     msg = str(exc).lower()
@@ -88,7 +95,7 @@ def transcribe_wav(
         dur_s = 1
     check_and_record("stt", units=dur_s, family_id=family_id)
 
-    client = _client(timeout_s=60.0)
+    client = _get_client(timeout_s=60.0)
     kwargs: dict[str, Any] = {
         "model": "saaras:v4",
         "mode": mode if mode in {"transcribe", "codemix", "translate", "verbatim", "translit"} else "codemix",
@@ -180,7 +187,7 @@ def translate_text(
                 protected = re.sub(re.escape(name), token, protected, flags=re.IGNORECASE)
                 placeholders[token] = name
 
-    client = _client(timeout_s=45.0)
+    client = _get_client(timeout_s=45.0)
     chunks = _chunk_text(protected, TRANSLATE_LIMIT)
     check_and_record("translate", units=len(protected), family_id=family_id)
     out: list[str] = []
@@ -238,7 +245,7 @@ def choose_cut(sentences: list[dict[str, Any]], family_id: str | None = None) ->
             suspense=True,
             candidates=candidates[:3],
         )
-    client = _client(timeout_s=60.0)
+    client = _get_client(timeout_s=60.0)
     prompt = CUT_PROMPT + "\n\n" + numbered_sentences_prompt(sentences)
     last_error = "Cut model did not return JSON."
     for _ in range(2):
@@ -274,7 +281,7 @@ def speak_narration(text: str, language: str, dest: Path, family_id: str | None 
         return dest
     bounded = text.strip()[:MAX_TTS_CHARS]
     check_and_record("tts", units=len(bounded), family_id=family_id)
-    client = _client(timeout_s=45.0)
+    client = _get_client(timeout_s=45.0)
     speaker = _narrator_for(language)
     response = _call_sarvam(
         lambda: client.text_to_speech.convert(
@@ -298,7 +305,7 @@ def create_voice(clip: Path, name: str, language: str, family_id: str | None = N
     if settings.mock_ai:
         return "svc-mock-voice"
     check_and_record("voice_create", units=1, family_id=family_id)
-    client = _client(timeout_s=90.0)
+    client = _get_client(timeout_s=90.0)
 
     def _do_create():
         with clip.open("rb") as handle:
@@ -327,7 +334,7 @@ def clone_speech(voice_id: str, text: str, language: str, dest: Path, family_id:
         return dest
     bounded = text.strip()[:MAX_CLONE_TOTAL_CHARS]
     check_and_record("voice_clone", units=len(bounded), family_id=family_id)
-    client = _client(timeout_s=90.0)
+    client = _get_client(timeout_s=90.0)
     chunks = _chunk_text(bounded, CLONE_LIMIT)
     parts: list[Path] = []
     for i, chunk in enumerate(chunks):
@@ -357,8 +364,8 @@ def delete_voice(voice_id: str) -> None:
     settings = get_settings()
     if settings.mock_ai or not voice_id or voice_id.startswith("svc-mock"):
         return
-    client = _client()
-    client.voice_cloning.delete_voice(voice_id=voice_id)
+    client = _get_client(timeout_s=30.0)
+    _call_sarvam(lambda: client.voice_cloning.delete_voice(voice_id=voice_id), retries=0, timeout_message="Voice deletion timed out.")
 
 
 def understand_command(transcript: str, family_id: str | None = None) -> VoiceCommandResult:
@@ -373,7 +380,7 @@ def understand_command(transcript: str, family_id: str | None = None) -> VoiceCo
             return VoiceCommandResult(action="ask_question", person="Nani")
         return VoiceCommandResult(action="play_story", person="Nani", topic="shaadi")
     check_and_record("llm_cmd", units=1, family_id=family_id)
-    client = _client(timeout_s=35.0)
+    client = _get_client(timeout_s=35.0)
     response = _call_sarvam(
         lambda: client.chat.completions_v2(
             model="sarvam-105b-conversations",
@@ -486,7 +493,7 @@ def evaluate_story_safety(transcript: str, family_id: str | None = None) -> dict
             "provider": "sarvam-prism-mock",
         }
     check_and_record("prism", units=1, family_id=family_id)
-    client = _client(timeout_s=30.0)
+    client = _get_client(timeout_s=30.0)
     response = _call_sarvam(
         lambda: client.decisions.create(
             model="sarvam-prism",
@@ -558,7 +565,7 @@ def classify_spoken_consent(transcript: str, family_id: str | None = None) -> di
             return {"decision": "granted", "confidence": 0.95, "provider": "sarvam-prism-mock"}
         return {"decision": "unclear", "confidence": 0.5, "provider": "sarvam-prism-mock"}
     check_and_record("prism", units=1, family_id=family_id)
-    client = _client(timeout_s=30.0)
+    client = _get_client(timeout_s=30.0)
     response = _call_sarvam(
         lambda: client.decisions.create(
             model="sarvam-prism",
@@ -605,7 +612,7 @@ def classify_heirloom(text: str, family_id: str | None = None) -> dict[str, Any]
             "provider": "sarvam-prism-mock",
         }
     check_and_record("prism", units=1, family_id=family_id)
-    client = _client(timeout_s=30.0)
+    client = _get_client(timeout_s=30.0)
     response = _call_sarvam(
         lambda: client.decisions.create(
             model="sarvam-prism",
@@ -700,7 +707,7 @@ def extract_document_text(
         return {"job_id": "docai-mock-job", "text": sample_text, "provider": "sarvam-doc-ai-mock"}
 
     check_and_record("doc_ai", units=1, family_id=family_id)
-    client = _client(timeout_s=90.0)
+    client = _get_client(timeout_s=90.0)
     raw_bytes = path.read_bytes()
     content_type_header = "image/png" if path.suffix.lower() == ".png" else "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
     job = _call_sarvam(

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { AppShell } from '../components/layout/AppShell'
+import { DEMO_ME, DEMO_MEMORIES } from '../demo/demoData'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 type Notif = {
   id: string
@@ -16,11 +18,28 @@ type Notif = {
 
 export function NotificationsScreen() {
   const token = useSession((s) => s.token)
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
+  const demoHeardIds = useUniverseMode((s) => s.demoHeardIds)
+  const markDemoHeard = useUniverseMode((s) => s.markDemoHeard)
   const navigate = useNavigate()
   const [items, setItems] = useState<Notif[]>([])
   const [unread, setUnread] = useState(0)
 
   const load = useCallback(() => {
+    if (isDemo) {
+      const demoItems: Notif[] = DEMO_MEMORIES.filter((m) => m.author_id !== DEMO_ME.id && m.unheard).map((m) => ({
+        id: m.id,
+        kind: m.kind === 'adhoori' ? 'story_interval' : 'memory_shared',
+        title: `${m.author_name} shared “${m.title}”`,
+        body: m.kind === 'adhoori' ? 'Paused at the interval — listen & simulate a call.' : 'New speaking photo waiting in your Aangan.',
+        target_route: `/memory/${m.id}`,
+        read_at: demoHeardIds.includes(m.id) ? new Date().toISOString() : null,
+        created_at: new Date().toISOString(),
+      }))
+      setItems(demoItems)
+      setUnread(demoItems.filter((n) => !n.read_at).length)
+      return
+    }
     if (!token) {
       navigate('/')
       return
@@ -31,13 +50,18 @@ export function NotificationsScreen() {
         setUnread(res.unread)
       })
       .catch(() => undefined)
-  }, [token, navigate])
+  }, [isDemo, demoHeardIds, token, navigate])
 
   useEffect(() => {
     load()
   }, [load])
 
   const open = async (n: Notif) => {
+    if (isDemo) {
+      markDemoHeard(n.id)
+      navigate(n.target_route)
+      return
+    }
     if (token && !n.read_at) {
       await api(`/notifications/${n.id}/read`, { token, method: 'POST' }).catch(() => undefined)
     }
@@ -45,6 +69,10 @@ export function NotificationsScreen() {
   }
 
   const readAll = async () => {
+    if (isDemo) {
+      for (const n of items) markDemoHeard(n.id)
+      return
+    }
     if (!token) return
     await api('/notifications/read-all', { token, method: 'POST' })
     load()
