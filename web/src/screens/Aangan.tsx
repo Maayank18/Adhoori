@@ -620,7 +620,7 @@ export function AanganScreen() {
         {error && <p className="rounded-2xl border border-[#C84A3A]/45 bg-[#2A1720]/85 px-4 py-2.5 text-sm">{error}</p>}
 
         {/* Main Multiverse Stage */}
-        <div ref={stageRef}>
+        <div ref={stageRef} data-tour="aangan-stage">
           {/* Empty State */}
           {mesh && mesh.nodes.length === 0 && (
             <div className="relative flex min-h-[500px] w-full flex-col items-center justify-center overflow-hidden rounded-[32px] border border-[#F2A33A]/28 px-5 py-8 text-center shadow-[0_32px_90px_rgba(0,0,0,0.65)] md:min-h-[520px]">

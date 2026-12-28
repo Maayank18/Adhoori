@@ -169,7 +169,7 @@ export function UniverseScreen() {
 
   return (
     <AppShell unreadCount={unread} fullBleed>
-      <div className="relative flex min-h-[calc(100dvh-132px)] flex-col items-center justify-center overflow-hidden px-4 py-5 md:min-h-[calc(100dvh-76px)]">
+      <div data-tour="universe-stage" className="relative flex min-h-[calc(100dvh-132px)] flex-col items-center justify-center overflow-hidden px-4 py-5 md:min-h-[calc(100dvh-76px)]">
         {/* Soft parallax atmospheric backdrop */}
         {memory?.photo_url && (
           <img

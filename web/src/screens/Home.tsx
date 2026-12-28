@@ -246,7 +246,7 @@ export function HomeScreen() {
   return (
     <AppShell unreadCount={data?.unread_notifications || 0}>
       {/* Clean, natural header */}
-      <section className="flex flex-col justify-between gap-4 border-b border-[#F6EFE2]/10 pb-6 md:flex-row md:items-end">
+      <section data-tour="home-stage" className="flex flex-col justify-between gap-4 border-b border-[#F6EFE2]/10 pb-6 md:flex-row md:items-end">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.26em] text-[#F6B95E]">
             {data?.family.name || 'Your Aangan'}

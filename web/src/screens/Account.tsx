@@ -5,6 +5,7 @@ import { triggerReplayTour } from '../components/cinema/GuidedTour'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { AppShell } from '../components/layout/AppShell'
 import { useSession } from '../store/session'
+import { useUniverseMode } from '../store/universeMode'
 
 type SessionRow = {
   id: string
@@ -21,6 +22,7 @@ type JoinCodeInfo = {
 
 export function AccountScreen() {
   const session = useSession()
+  const isDemo = useUniverseMode((s) => s.mode === 'demo')
   const navigate = useNavigate()
   const [joinInfo, setJoinInfo] = useState<JoinCodeInfo | null>(null)
   const [sessions, setSessions] = useState<SessionRow[]>([])
@@ -34,6 +36,19 @@ export function AccountScreen() {
   const [rotating, setRotating] = useState(false)
 
   const loadData = useCallback(() => {
+    if (isDemo) {
+      setJoinInfo({
+        family_name: 'Garg Parivaar (Demo)',
+        code: 'GARG78',
+        formatted_code: 'GAR-G78',
+        whatsapp_url: 'https://wa.me/',
+      })
+      setSessions([
+        { id: 'demo-device', device_label: 'Demo preview browser', created_at: new Date().toISOString() },
+      ])
+      setCurrentId('demo-device')
+      return
+    }
     if (!session.token) {
       navigate('/')
       return
@@ -49,7 +64,7 @@ export function AccountScreen() {
         setCurrentId(res.current_session_id)
       })
       .catch(() => undefined)
-  }, [session.token, navigate])
+  }, [isDemo, session.token, navigate])
 
   useEffect(() => {
     loadData()
@@ -126,7 +141,7 @@ export function AccountScreen() {
         {error && <p className="rounded-2xl border border-[#C84A3A]/45 bg-[#2A1720]/85 px-4 py-2.5 text-sm text-[#F6EFE2]">{error}</p>}
 
         {/* 1. Primary: Unique Aangan Join Code */}
-        <section className="rounded-3xl border border-[#F2A33A]/35 bg-[radial-gradient(circle_at_50%_0%,rgba(242,163,58,0.16),rgba(22,23,48,0.95)_62%)] p-6 shadow-[0_18px_48px_rgba(0,0,0,0.35)]">
+        <section data-tour="account-code" className="rounded-3xl border border-[#F2A33A]/35 bg-[radial-gradient(circle_at_50%_0%,rgba(242,163,58,0.16),rgba(22,23,48,0.95)_62%)] p-6 shadow-[0_18px_48px_rgba(0,0,0,0.35)]">
           <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#F6B95E]">Share with family &amp; friends</p>
           <h2 className="display mt-1 text-2xl text-[#F6EFE2]">Your Aangan Code</h2>
           <p className="mt-1 text-sm text-[#F6EFE2]/72">

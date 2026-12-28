@@ -280,7 +280,7 @@ export function HeirloomsScreen() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex max-w-6xl flex-col gap-6">
+      <div data-tour="heirloom-stage" className="mx-auto flex max-w-6xl flex-col gap-6">
         {/* Header */}
         <section className="flex flex-col justify-between gap-4 border-b border-[#F6EFE2]/10 pb-5 md:flex-row md:items-end">
           <div>

@@ -241,6 +241,7 @@ export function PersonRoomScreen() {
           </header>
 
           {/* Main Doodle Scrapbook Voice + Photo Chat */}
+          <div data-tour="room-chat">
           <VoiceThread
             doodle
             allowPhotos
@@ -266,6 +267,7 @@ export function PersonRoomScreen() {
               setVoiceReplies((prev) => prev.map((r) => (r.id === replyId ? { ...r, translated: tr } : r)))
             }}
           />
+          </div>
         </div>
       )}
     </AppShell>

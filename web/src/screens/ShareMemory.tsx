@@ -114,7 +114,7 @@ export function ShareMemoryScreen() {
   return (
     <AppShell>
       <LetterboxUploadOverlay open={busy} previewUrl={previewUrl} />
-      <div className="mx-auto max-w-2xl">
+      <div data-tour="share-stage" className="mx-auto max-w-2xl">
         <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-[#F6B95E]">Speaking photo</p>
         <h1 className="display mt-1 text-3xl text-[#F6EFE2] md:text-[40px]">Share a photo that speaks</h1>
         <p className="mt-1.5 text-sm text-[#F6EFE2]/70">
