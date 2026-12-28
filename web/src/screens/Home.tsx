@@ -189,9 +189,20 @@ export function HomeScreen() {
             reaction: null,
             author_name: 'Steve',
           },
+          {
+            id: 'dr-nani-2',
+            target_type: 'memory',
+            target_id: 'demo-mem-nani',
+            kind: 'voice',
+            text_content: 'Sent a 13s voice note',
+            reaction: null,
+            author_name: 'Nani',
+          },
         ],
         photos: DEMO_MEMORIES.map((m) => ({ id: m.id, url: m.photo_url })),
-        unread_notifications: 3,
+        unread_notifications: DEMO_MEMORIES.filter(
+          (m) => m.author_id !== DEMO_ME.id && m.unheard && !demoHeardIds.includes(m.id),
+        ).length,
       }
       setData(demoData)
       setError(null)

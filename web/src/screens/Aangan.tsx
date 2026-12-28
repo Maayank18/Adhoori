@@ -85,11 +85,11 @@ function layoutNodes(nodes: MeshNode[]): PlacedNode[] {
   }
 
   // Deterministic collision-resolution pass: guarantees ZERO overlapping doors, badges, or name pills
-  // for ANY family size (3, 9, or 50 members)!
-  const minW = nodes.length > 14 ? 98 : 132
-  const minH = nodes.length > 14 ? 116 : 154
-  const centerKeepW = 132
-  const centerKeepH = 148
+  // for ANY family size (3, 9, 16, or 50 members)!
+  const minW = nodes.length > 14 ? 118 : 132
+  const minH = nodes.length > 14 ? 138 : 154
+  const centerKeepW = 138
+  const centerKeepH = 152
 
   for (let iter = 0; iter < 48; iter++) {
     let moved = false
