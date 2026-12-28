@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { LANGUAGES } from '../app/i18n'
+import { LanguageSelect } from '../components/cinema/LanguageSelect'
 import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { AppShell } from '../components/layout/AppShell'
@@ -529,24 +530,19 @@ export function HeirloomsScreen() {
                         {langName(myLang).split(' ')[0]}
                       </button>
                     )}
-                    <select
-                      aria-label="Translate heirloom"
-                      disabled={trBusy}
+                    <LanguageSelect
+                      variant="pill"
+                      busy={trBusy}
                       value={viewLang === 'original' ? '' : viewLang}
-                      onChange={(e) => {
-                        if (e.target.value) void switchLang(selected, e.target.value)
+                      excludeCode={selected.source_language}
+                      cachedCodes={Object.keys(selected.translations)}
+                      placeholder="All 10 Indian languages…"
+                      ariaLabel="Translate heirloom (Sarvam Translate)"
+                      title="Translate heirloom · Powered by Sarvam Translate"
+                      onChange={(code) => {
+                        if (code) void switchLang(selected, code)
                       }}
-                      className="field-dark !w-auto !rounded-full !py-1 !pl-3 !pr-7 !text-xs"
-                    >
-                      <option value="" className="bg-[#0E0F22]">
-                        {trBusy ? 'Translating…' : 'More languages…'}
-                      </option>
-                      {LANGUAGES.filter((l) => l.code !== selected.source_language).map((l) => (
-                        <option key={l.code} value={l.code} className="bg-[#0E0F22]">
-                          {l.label} {selected.translations[l.code] ? '✓' : ''}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
 
                   {/* Cream Parchment Text Card */}

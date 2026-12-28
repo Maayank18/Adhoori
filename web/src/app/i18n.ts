@@ -11,6 +11,29 @@ export const LANGUAGES = [
   { code: 'en-IN', label: 'English' },
 ]
 
+const LANGUAGE_ENGLISH_NAMES: Record<string, string> = {
+  'hi-IN': 'Hindi',
+  'ta-IN': 'Tamil',
+  'te-IN': 'Telugu',
+  'bn-IN': 'Bengali',
+  'mr-IN': 'Marathi',
+  'gu-IN': 'Gujarati',
+  'kn-IN': 'Kannada',
+  'ml-IN': 'Malayalam',
+  'pa-IN': 'Punjabi',
+  'en-IN': 'English',
+}
+
+export function languageDisplayName(code: string | undefined, short = false): string {
+  if (!code) return 'Original'
+  const found = LANGUAGES.find((l) => l.code === code)
+  const native = found?.label || code
+  const eng = LANGUAGE_ENGLISH_NAMES[code]
+  if (short) return native.split(' ')[0]
+  if (!eng || native.toLowerCase() === eng.toLowerCase()) return native
+  return `${native} (${eng})`
+}
+
 export type Copy = {
   asked: string
   listen: string

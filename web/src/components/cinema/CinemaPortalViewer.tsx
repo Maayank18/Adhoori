@@ -1,10 +1,11 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
-import { LANGUAGES } from '../../app/i18n'
+import { languageDisplayName } from '../../app/i18n'
 import { DEMO_MEMORIES } from '../../demo/demoData'
 import { useSession } from '../../store/session'
 import { useUniverseMode } from '../../store/universeMode'
+import { LanguageSelect } from './LanguageSelect'
 import { ReelPlayer } from './ReelPlayer'
 import { TicketButton } from './TicketButton'
 
@@ -56,7 +57,7 @@ const SPARKS = [
 ]
 
 function langLabel(code: string): string {
-  return LANGUAGES.find((l) => l.code === code)?.label.split(' ')[0] || code
+  return languageDisplayName(code, true)
 }
 
 /**
@@ -79,6 +80,7 @@ export function CinemaPortalViewer({
 }: Props) {
   const token = useSession((s) => s.token)
   const myLang = useSession((s) => s.language) || 'en-IN'
+  const setPreferredLang = useSession((s) => s.setLanguage)
   const isDemo = useUniverseMode((s) => s.mode === 'demo')
   const demoUnlockedIds = useUniverseMode((s) => s.demoUnlockedIds)
   const markDemoHeard = useUniverseMode((s) => s.markDemoHeard)
@@ -293,7 +295,9 @@ export function CinemaPortalViewer({
       return
     }
     if (isDemo) {
-      setTrError('Demo memories include Hindi & English previews. Live mode translates all 10 languages!')
+      setTrError(
+        `Demo includes pre-recorded Hindi, English, Tamil, Telugu & Marathi previews. Switch to My World for live Sarvam Translate in ${langLabel(target)}.`,
+      )
       return
     }
     if (!token) return
@@ -487,54 +491,39 @@ export function CinemaPortalViewer({
                       </h2>
                     </div>
 
-                    {/* Inline Language Switcher */}
+                    {/* Inline Sarvam 10-Language Dropdown */}
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void switchLanguage('original')}
-                        className="rounded-full border px-3 py-1 text-[11px] font-bold backdrop-blur-md transition-colors"
-                        style={{
-                          borderColor: activeLang === 'original' ? '#F2A33A' : 'rgba(246,239,226,0.28)',
-                          backgroundColor: activeLang === 'original' ? '#F2A33A' : 'rgba(6,7,16,0.6)',
-                          color: activeLang === 'original' ? '#0E0F22' : '#F6EFE2',
+                      <LanguageSelect
+                        variant="pill"
+                        busy={trBusy}
+                        value={activeLang}
+                        originalCode={active.language}
+                        excludeCode={active.language}
+                        cachedCodes={active.translations.map((t) => t.language)}
+                        ariaLabel="Switch speaking photo language (powered by Sarvam)"
+                        title="Switch Indian language · Powered by Sarvam Translate & Bulbul"
+                        onChange={(code) => {
+                          if (code !== 'original') setPreferredLang(code)
+                          void switchLanguage(code)
                         }}
-                      >
-                        {langLabel(active.language)}
-                      </button>
-                      {(active.language.startsWith('hi') ? 'en-IN' : 'hi-IN') !== active.language && (
+                      />
+                      {activeLang !== 'original' && (
                         <button
                           type="button"
-                          disabled={trBusy}
-                          onClick={() =>
-                            void switchLanguage(active.language.startsWith('hi') ? 'en-IN' : 'hi-IN')
-                          }
-                          className="rounded-full border px-3 py-1 text-[11px] font-bold backdrop-blur-md transition-colors"
-                          style={{
-                            borderColor:
-                              activeLang === (active.language.startsWith('hi') ? 'en-IN' : 'hi-IN')
-                                ? '#F2A33A'
-                                : 'rgba(246,239,226,0.28)',
-                            backgroundColor:
-                              activeLang === (active.language.startsWith('hi') ? 'en-IN' : 'hi-IN')
-                                ? '#F2A33A'
-                                : 'rgba(6,7,16,0.6)',
-                            color:
-                              activeLang === (active.language.startsWith('hi') ? 'en-IN' : 'hi-IN')
-                                ? '#0E0F22'
-                                : '#F6EFE2',
-                          }}
+                          onClick={() => void switchLanguage('original')}
+                          className="rounded-full border border-[#F6EFE2]/24 bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-[#F6EFE2]/82 backdrop-blur-md hover:border-[#F2A33A]"
                         >
-                          {active.language.startsWith('hi') ? 'English' : 'Hindi'}
+                          Original
                         </button>
                       )}
-                      {!isDemo && myLang !== active.language && myLang !== 'en-IN' && myLang !== 'hi-IN' && (
+                      {!isDemo && activeLang === 'original' && myLang !== active.language && (
                         <button
                           type="button"
                           disabled={trBusy}
                           onClick={() => void switchLanguage(myLang)}
-                          className="rounded-full border border-[#F6EFE2]/28 bg-black/60 px-3 py-1 text-[11px] font-bold text-[#F6EFE2] backdrop-blur-md"
+                          className="rounded-full border border-[#F2A33A]/55 bg-[#F2A33A]/18 px-2.5 py-1 text-[11px] font-bold text-[#F8C268] backdrop-blur-md hover:bg-[#F2A33A] hover:text-[#0E0F22]"
                         >
-                          {langLabel(myLang)}
+                          Hear in {langLabel(myLang)}
                         </button>
                       )}
                       {displayText && (
@@ -581,6 +570,11 @@ export function CinemaPortalViewer({
                   <div className="relative z-20 flex flex-col gap-3 p-4 sm:p-6">
                     {showTranscript && displayText && (
                       <div className="max-w-3xl rounded-2xl border border-white/14 bg-black/62 px-4 py-2.5 backdrop-blur-md">
+                        {activeLang !== 'original' && (
+                          <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#F6B95E]">
+                            {languageDisplayName(activeLang)} · Powered by Sarvam Translate
+                          </p>
+                        )}
                         <p className="text-sm leading-relaxed text-[#F6EFE2] sm:text-base">{displayText}</p>
                         {activeTranslation?.note && (
                           <p className="mt-1 text-[11px] text-[#F8C268]/85">{activeTranslation.note}</p>

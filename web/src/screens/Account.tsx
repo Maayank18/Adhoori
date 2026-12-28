@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
+import { languageDisplayName } from '../app/i18n'
 import { triggerReplayTour } from '../components/cinema/GuidedTour'
+import { LanguageSelect } from '../components/cinema/LanguageSelect'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { AppShell } from '../components/layout/AppShell'
 import { useSession } from '../store/session'
@@ -139,6 +141,23 @@ export function AccountScreen() {
 
         {note && <p className="rounded-2xl border border-[#6FA980]/40 bg-[#5E8C6A]/20 px-4 py-2.5 text-sm text-[#F6EFE2]">{note}</p>}
         {error && <p className="rounded-2xl border border-[#C84A3A]/45 bg-[#2A1720]/85 px-4 py-2.5 text-sm text-[#F6EFE2]">{error}</p>}
+
+        {/* 0. Preferred Indian Language (Sarvam Translate & Bulbul) */}
+        <section className="rounded-3xl border border-[#F6EFE2]/12 bg-[#161730]/88 p-6">
+          <LanguageSelect
+            id="account-lang"
+            variant="full"
+            label="Preferred Language"
+            value={session.language || 'hi-IN'}
+            onChange={(code) => {
+              session.setLanguage(code)
+              setNote(`Preferred language set to ${languageDisplayName(code)}. Powered by Sarvam Translate & Bulbul.`)
+            }}
+          />
+          <p className="mt-2.5 text-xs leading-relaxed text-[#F6EFE2]/65">
+            Used as your default translation and caption language across Aangan, Memory Universe, and Heirloom letters. Original voices are always one tap away.
+          </p>
+        </section>
 
         {/* 1. Primary: Unique Aangan Join Code */}
         <section data-tour="account-code" className="rounded-3xl border border-[#F2A33A]/35 bg-[radial-gradient(circle_at_50%_0%,rgba(242,163,58,0.16),rgba(22,23,48,0.95)_62%)] p-6 shadow-[0_18px_48px_rgba(0,0,0,0.35)]">

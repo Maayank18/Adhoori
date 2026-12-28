@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useSession } from '../../store/session'
 import { useUniverseMode } from '../../store/universeMode'
 import { AdhooriLogo } from '../cinema/AdhooriLogo'
+import { LanguageSelect } from '../cinema/LanguageSelect'
 
 type Props = {
   children: ReactNode
@@ -83,6 +84,8 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
   const { pathname } = useLocation()
   const reduce = useReducedMotion()
   const setLastView = useSession((s) => s.setLastView)
+  const language = useSession((s) => s.language) || 'hi-IN'
+  const setLanguage = useSession((s) => s.setLanguage)
   const mode = useUniverseMode((s) => s.mode)
   const isDemo = mode === 'demo'
   const isHome = pathname === '/home'
@@ -150,7 +153,7 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
 
       {/* Desktop / Tablet Top Bar (>= 768px) */}
       <header className="sticky top-0 z-30 hidden bg-[#0D0E20]/88 backdrop-blur-xl md:block">
-        <div className="mx-auto grid h-16 max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 lg:px-7">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 lg:px-7">
           {/* Left: Brand Logo -> opens Welcome guide & sample */}
           <Link
             to="/?landing=1"
@@ -194,8 +197,18 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
             ))}
           </nav>
 
-          {/* Right: Create + Notifications + Account */}
+          {/* Right: Language + Create + Notifications + Account */}
           <div className="flex items-center justify-end gap-2">
+            <div data-tour="lang-switch" className="shrink-0">
+              <LanguageSelect
+                variant="nav"
+                value={language}
+                onChange={setLanguage}
+                ariaLabel="Preferred Indian language (Sarvam Translate)"
+                title="Preferred Indian language · Powered by Sarvam Translate & Bulbul"
+              />
+            </div>
+
             <Link
               to="/share-memory"
               data-tour="nav-new"
@@ -266,6 +279,14 @@ export function AppShell({ children, unreadCount = 0, fullBleed = false }: Props
             <AdhooriLogo size="sm" />
           </Link>
           <div className="flex items-center gap-1.5">
+            <LanguageSelect
+              variant="nav"
+              value={language}
+              onChange={setLanguage}
+              ariaLabel="Preferred Indian language (Sarvam Translate)"
+              title="Indian language · Powered by Sarvam"
+              className="!h-9"
+            />
             <Link
               to="/notifications"
               aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}

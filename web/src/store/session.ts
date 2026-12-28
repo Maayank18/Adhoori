@@ -2,6 +2,7 @@ import { create } from 'zustand'
 
 const KEY = 'adhoori.session'
 const VIEW_KEY = 'adhoori.lastView'
+const LANG_KEY = 'adhoori.preferredLang'
 
 export type ViewMode = 'home' | 'aangan'
 
@@ -12,7 +13,8 @@ export type SessionState = {
   memberName: string
   language: string
   lastView: ViewMode
-  setSession: (value: Omit<SessionState, 'setSession' | 'clear' | 'hydrate' | 'lastView' | 'setLastView'>) => void
+  setSession: (value: Omit<SessionState, 'setSession' | 'clear' | 'hydrate' | 'lastView' | 'setLastView' | 'setLanguage'>) => void
+  setLanguage: (language: string) => void
   setLastView: (view: ViewMode) => void
   clear: () => void
   hydrate: () => void
@@ -34,7 +36,16 @@ function readView(): ViewMode {
   }
 }
 
-export const useSession = create<SessionState>((set) => ({
+function readLang(): string | null {
+  try {
+    const val = localStorage.getItem(LANG_KEY)
+    return val && val.trim() ? val : null
+  } catch {
+    return null
+  }
+}
+
+export const useSession = create<SessionState>((set, get) => ({
   token: null,
   familyName: '',
   memberId: '',
@@ -48,13 +59,28 @@ export const useSession = create<SessionState>((set) => ({
       familyName: saved.familyName || '',
       memberId: saved.memberId || '',
       memberName: saved.memberName || '',
-      language: saved.language || 'hi-IN',
+      language: readLang() || saved.language || 'hi-IN',
       lastView: readView(),
     })
   },
   setSession: (value) => {
-    localStorage.setItem(KEY, JSON.stringify(value))
-    set(value)
+    const nextLang = value.language || readLang() || 'hi-IN'
+    localStorage.setItem(KEY, JSON.stringify({ ...value, language: nextLang }))
+    localStorage.setItem(LANG_KEY, nextLang)
+    set({ ...value, language: nextLang })
+  },
+  setLanguage: (language) => {
+    try {
+      localStorage.setItem(LANG_KEY, language)
+      const current = get()
+      if (current.token) {
+        const saved = read()
+        localStorage.setItem(KEY, JSON.stringify({ ...saved, language }))
+      }
+    } catch {
+      // ignore storage errors
+    }
+    set({ language })
   },
   setLastView: (view) => {
     localStorage.setItem(VIEW_KEY, view)
@@ -62,6 +88,6 @@ export const useSession = create<SessionState>((set) => ({
   },
   clear: () => {
     localStorage.removeItem(KEY)
-    set({ token: null, familyName: '', memberId: '', memberName: '', language: 'hi-IN' })
+    set({ token: null, familyName: '', memberId: '', memberName: '', language: readLang() || 'hi-IN' })
   },
 }))

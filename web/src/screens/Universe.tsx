@@ -2,11 +2,22 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
+import { languageDisplayName } from '../app/i18n'
+import { LanguageSelect } from '../components/cinema/LanguageSelect'
 import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { AppShell } from '../components/layout/AppShell'
 import { DEMO_MEMBERS, DEMO_MEMORIES } from '../demo/demoData'
 import { useSession } from '../store/session'
 import { useUniverseMode } from '../store/universeMode'
+
+type UniverseTranslation = {
+  language: string
+  text: string
+  audio_url: string | null
+  peaks: number[]
+  cloned: boolean
+  note?: string | null
+}
 
 type UniverseMemory = {
   id: string
@@ -16,6 +27,9 @@ type UniverseMemory = {
   photo_url: string | null
   audio_url: string | null
   peaks: number[]
+  language?: string
+  transcript?: string | null
+  translations?: UniverseTranslation[]
   cloned: boolean
   heard: boolean
   story_id: string | null
@@ -30,6 +44,7 @@ type UniversePerson = {
 
 export function UniverseScreen() {
   const token = useSession((s) => s.token)
+  const setPreferredLang = useSession((s) => s.setLanguage)
   const isDemo = useUniverseMode((s) => s.mode === 'demo')
   const demoHeardIds = useUniverseMode((s) => s.demoHeardIds)
   const demoUnlockedIds = useUniverseMode((s) => s.demoUnlockedIds)
@@ -45,6 +60,10 @@ export function UniverseScreen() {
   const [dir, setDir] = useState<'left' | 'right' | 'up' | 'down'>('left')
   const [error, setError] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [activeLangByMem, setActiveLangByMem] = useState<Record<string, string>>({})
+  const [trBusy, setTrBusy] = useState(false)
+  const [trError, setTrError] = useState<string | null>(null)
+  const [trCache, setTrCache] = useState<Record<string, Record<string, UniverseTranslation>>>({})
 
   useEffect(() => {
     if (isDemo) {
@@ -65,6 +84,9 @@ export function UniverseScreen() {
             photo_url: m.photo_url,
             audio_url: m.audio_url,
             peaks: m.peaks,
+            language: m.language,
+            transcript: m.transcript_original,
+            translations: m.translations,
             cloned: false,
             heard: demoHeardIds.includes(m.id) || !m.unheard,
             story_id: m.kind === 'adhoori' ? m.id : null,
@@ -113,6 +135,63 @@ export function UniverseScreen() {
 
   const person = people[personIdx]
   const memory = person?.memories[memIdx]
+  const activeLang = memory ? activeLangByMem[memory.id] || 'original' : 'original'
+
+  const setActiveLangForMem = (memId: string, code: string) => {
+    setActiveLangByMem((prev) => ({ ...prev, [memId]: code }))
+  }
+
+  const memCached: Record<string, UniverseTranslation> = {
+    ...(memory?.id ? trCache[memory.id] || {} : {}),
+  }
+  for (const t of memory?.translations || []) {
+    if (!memCached[t.language]) memCached[t.language] = t
+  }
+  const activeTranslation = activeLang !== 'original' ? memCached[activeLang] || null : null
+  const displayAudio = activeTranslation?.audio_url || memory?.audio_url || ''
+  const displayPeaks = activeTranslation?.peaks?.length ? activeTranslation.peaks : memory?.peaks || []
+  const displayCaption = activeTranslation?.text || (activeLang === 'original' ? memory?.transcript || null : null)
+
+  const handleLangChange = async (code: string) => {
+    if (!memory) return
+    setTrError(null)
+    if (code === 'original' || code === memory.language) {
+      setActiveLangForMem(memory.id, 'original')
+      return
+    }
+    setPreferredLang(code)
+    if (memCached[code]) {
+      setActiveLangForMem(memory.id, code)
+      return
+    }
+    if (isDemo) {
+      setTrError(
+        `Demo includes pre-cached Hindi, English, Tamil, Telugu & Marathi previews. Switch to My World for live Sarvam Translate in ${languageDisplayName(code, true)}.`,
+      )
+      return
+    }
+    if (!token) return
+    setTrBusy(true)
+    try {
+      const res = await api<UniverseTranslation & { skipped?: boolean }>(`/memories/${memory.id}/translate`, {
+        token,
+        body: { language: code },
+      })
+      if (res.skipped) {
+        setActiveLangForMem(memory.id, 'original')
+        return
+      }
+      setTrCache((prev) => ({
+        ...prev,
+        [memory.id]: { ...(prev[memory.id] || {}), [res.language]: res },
+      }))
+      setActiveLangForMem(memory.id, res.language)
+    } catch (err) {
+      setTrError(err instanceof Error ? err.message : 'Translation unavailable right now.')
+    } finally {
+      setTrBusy(false)
+    }
+  }
 
   const nextMemory = useCallback(() => {
     if (!person) return
@@ -288,17 +367,44 @@ export function UniverseScreen() {
                 </div>
 
                 <div className="grid gap-3 p-4">
+                  {/* Inline Sarvam 10-Language Switcher */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#F6B95E]/85">
+                      {activeLang === 'original'
+                        ? `Original · ${languageDisplayName(memory.language || 'hi-IN', true)}`
+                        : `${languageDisplayName(activeLang)} · Sarvam`}
+                    </span>
+                    <LanguageSelect
+                      variant="pill"
+                      busy={trBusy}
+                      value={activeLang}
+                      originalCode={memory.language || 'hi-IN'}
+                      excludeCode={memory.language}
+                      cachedCodes={Object.keys(memCached)}
+                      ariaLabel="Switch memory language in Universe (Sarvam Translate)"
+                      title="Switch Indian language · Powered by Sarvam Translate & Bulbul"
+                      onChange={(code) => void handleLangChange(code)}
+                    />
+                  </div>
+                  {trError && <p className="text-[11px] text-[#F09A88]">{trError}</p>}
+
                   {/* Never autoplay before a tap */}
-                  {memory.audio_url && (
+                  {displayAudio && (
                     <ReelPlayer
-                      src={memory.audio_url}
-                      peaks={memory.peaks}
+                      src={displayAudio}
+                      peaks={displayPeaks}
                       onPlayingChange={(playing) => {
                         if (!playing || memory.heard) return
                         if (isDemo) markDemoHeard(memory.id)
                         else if (token) void api(`/memories/${memory.id}/heard`, { token, method: 'POST' }).catch(() => undefined)
                       }}
                     />
+                  )}
+
+                  {displayCaption && activeLang !== 'original' && (
+                    <p className="rounded-xl border border-[#F6EFE2]/12 bg-[#161730]/75 px-3 py-2 text-xs leading-relaxed text-[#F6EFE2]/90">
+                      {displayCaption}
+                    </p>
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2">

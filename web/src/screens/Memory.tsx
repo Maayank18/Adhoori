@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { LANGUAGES } from '../app/i18n'
+import { languageDisplayName } from '../app/i18n'
+import { LanguageSelect } from '../components/cinema/LanguageSelect'
 import { ReelPlayer } from '../components/cinema/ReelPlayer'
 import { TicketButton } from '../components/cinema/TicketButton'
 import { VoiceThread, type ThreadReply } from '../components/cinema/VoiceThread'
@@ -42,14 +43,14 @@ type MemoryData = {
 }
 
 function langLabel(code: string | undefined): string {
-  if (!code) return 'Original'
-  return LANGUAGES.find((l) => l.code === code)?.label || code
+  return languageDisplayName(code, true)
 }
 
 export function MemoryScreen() {
   const { id } = useParams()
   const token = useSession((s) => s.token)
   const myLang = useSession((s) => s.language) || 'hi-IN'
+  const setPreferredLang = useSession((s) => s.setLanguage)
   const isDemo = useUniverseMode((s) => s.mode === 'demo')
   const demoReplies = useUniverseMode((s) => s.demoReplies)
   const addDemoReply = useUniverseMode((s) => s.addDemoReply)
@@ -139,19 +140,23 @@ export function MemoryScreen() {
 
   const selectLanguage = async (target: string) => {
     setTrError(null)
-    if (!memory || !token || target === 'original' || target === memory.language) {
+    setNote(null)
+    if (!memory || target === 'original' || target === memory.language) {
       setActiveLang('original')
       return
     }
-    // Cached hit -> instant zero-cost switch!
+    // Cached hit -> instant zero-cost switch (works in BOTH Demo & My World!)
     if (cachedMap[target]) {
       setActiveLang(target)
       return
     }
     if (isDemo) {
-      setNote('Demo includes pre-cached Hindi & English previews. Live mode translates all 10 languages!')
+      setTrError(
+        `Demo includes pre-cached Hindi, English, Tamil, Telugu & Marathi previews. Switch to My World for live Sarvam Translate in ${langLabel(target)}.`,
+      )
       return
     }
+    if (!token) return
     setTrBusy(true)
     try {
       const res = await api<MemoryTranslation & { skipped?: boolean }>(`/memories/${memory.id}/translate`, {
@@ -326,30 +331,28 @@ export function MemoryScreen() {
                     ))}
                 </div>
 
-                <select
-                  aria-label="Choose listening language"
-                  disabled={trBusy}
+                <LanguageSelect
+                  variant="pill"
+                  busy={trBusy}
                   value={activeLang === 'original' ? '' : activeLang}
-                  onChange={(e) => {
-                    if (e.target.value) void selectLanguage(e.target.value)
+                  excludeCode={memory.language}
+                  cachedCodes={Object.keys(cachedMap)}
+                  placeholder="All 10 Indian languages…"
+                  ariaLabel="Translate speaking photo into any Indian language (Sarvam)"
+                  title="Switch Indian language · Powered by Sarvam Translate & Bulbul"
+                  onChange={(code) => {
+                    if (!code) return
+                    setPreferredLang(code)
+                    void selectLanguage(code)
                   }}
-                  className="field-dark !w-auto !rounded-full !py-1 !pl-3 !pr-7 !text-xs"
-                >
-                  <option value="" className="bg-[#0E0F22]">
-                    {trBusy ? 'Translating…' : 'Switch language…'}
-                  </option>
-                  {LANGUAGES.filter((l) => l.code !== memory.language).map((l) => (
-                    <option key={l.code} value={l.code} className="bg-[#0E0F22]">
-                      {l.label} {cachedMap[l.code] ? '✓' : ''}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               {trError && <p className="mt-2 text-xs text-[#F09A88]">{trError}</p>}
               {activeTranslation?.note && (
                 <p className="mt-2 text-[11px] text-[#F6EFE2]/60">{activeTranslation.note}</p>
               )}
               <p className="mt-1.5 text-[10px] text-[#F6EFE2]/48">
+                <strong className="text-[#F6B95E]/85">Powered by Sarvam Translate</strong> ·{' '}
                 {memory.can_translate_in_voice
                   ? 'Hear this memory in your language in the speaker’s consented voice. Each language is cached once for free replay.'
                   : 'Listen to the original voice or switch languages to read the translation (voice cloning requires speaker permission).'}

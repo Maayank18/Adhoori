@@ -185,6 +185,8 @@ def memory_universe(auth: dict = Depends(require_member)):
                     "photo_url": photos.get(m["photo_id"]),
                     "audio_url": audio_url,
                     "peaks": pipeline.get("peaks") or [],
+                    "language": m.get("language") or "hi-IN",
+                    "transcript": m.get("transcript_original") if (m["kind"] == "open" or status == "COMPLETE") else None,
                     "cloned": bool(m.get("cloned")),
                     "heard": m["id"] in heard_ids,
                     "story_id": m.get("story_id"),
