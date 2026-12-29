@@ -163,6 +163,10 @@ def check_and_record(kind: str, units: int = 1, family_id: str | None = None) ->
             used = _sum_calls(day, {"livekit_token"}, scope="global")
             if used >= settings.max_daily_livekit_tokens:
                 raise AppError("quota_exceeded", "Daily call room token limit reached.", 429)
+        elif kind == "groq_companion":
+            used = _sum_calls(day, {"groq_companion"}, scope="global")
+            if used >= settings.max_daily_companion_turns:
+                raise AppError("quota_exceeded", "Daily AI Companion limit reached. Try again tomorrow.", 429)
 
         _increment(day, kind, "global", 1, units)
         if family_id:
@@ -180,9 +184,11 @@ def today_usage() -> dict:
         prism_calls = _sum_calls(day, {"prism"}, scope="global")
         doc_ai_scans = _sum_calls(day, {"doc_ai"}, scope="global")
         livekit_tokens = _sum_calls(day, {"livekit_token"}, scope="global")
+        groq_turns = _sum_calls(day, {"groq_companion"}, scope="global")
         return {
             "day_utc": day,
             "sarvam_calls": {"used": sarvam_calls, "limit": settings.max_daily_sarvam_calls},
+            "stt_seconds": {"used": _sum_units(day, "stt"), "calls": _sum_calls(day, {"stt"}, scope="global")},
             "llm_calls": {"used": llm_calls, "limit": settings.max_daily_llm_calls},
             "prism_calls": {"used": prism_calls, "limit": settings.max_daily_prism_calls},
             "doc_ai_scans": {"used": doc_ai_scans, "limit": settings.max_daily_doc_ai_scans},
@@ -190,5 +196,6 @@ def today_usage() -> dict:
             "voice_clone_chars": {"used": _sum_units(day, "voice_clone"), "limit": settings.max_daily_clone_chars},
             "translate_chars": {"used": _sum_units(day, "translate"), "limit": settings.max_daily_translate_chars},
             "tts_chars": {"used": _sum_units(day, "tts"), "limit": settings.max_daily_tts_chars},
+            "groq_turns": {"used": groq_turns, "limit": settings.max_daily_companion_turns},
             "livekit_tokens": {"used": livekit_tokens, "limit": settings.max_daily_livekit_tokens},
         }

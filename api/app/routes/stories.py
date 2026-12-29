@@ -261,12 +261,20 @@ def translate_story(story_id: str, body: StoryTranslateRequest, family: dict = D
     src_lang = (asker or {}).get("language") or "hi-IN"
     names = [m["name"] for m in db.query("select name from members where family_id = ?", (family["id"],))]
 
-    tr_p1 = sarvam.translate_text(src_p1, source=src_lang, target=target, names=names, family_id=family["id"])
-    tr_p2 = (
-        sarvam.translate_text(src_p2, source=src_lang, target=target, names=names, family_id=family["id"])
-        if is_complete and src_p2
-        else None
-    )
+    # Batch part1 + part2 into a single Sarvam Translate call when complete (50% fewer API calls & ~2x faster).
+    if is_complete and src_p2:
+        sep = "\n[[[ADHOORI_SPLIT]]]\n"
+        combined = f"{src_p1}{sep}{src_p2}"
+        translated_all = sarvam.translate_text(combined, source=src_lang, target=target, names=names, family_id=family["id"])
+        parts = [p.strip() for p in translated_all.split("[[[ADHOORI_SPLIT]]]")]
+        if len(parts) == 2 and all(parts):
+            tr_p1, tr_p2 = parts
+        else:
+            tr_p1 = sarvam.translate_text(src_p1, source=src_lang, target=target, names=names, family_id=family["id"])
+            tr_p2 = sarvam.translate_text(src_p2, source=src_lang, target=target, names=names, family_id=family["id"])
+    else:
+        tr_p1 = sarvam.translate_text(src_p1, source=src_lang, target=target, names=names, family_id=family["id"])
+        tr_p2 = None
     cache[target] = {"part1": tr_p1, "part2": tr_p2}
     pipeline["translations"] = cache
     db.execute("update stories set pipeline_json = ? where id = ?", (dumps(pipeline), story_id))

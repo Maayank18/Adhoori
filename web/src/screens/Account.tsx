@@ -22,6 +22,28 @@ type JoinCodeInfo = {
   whatsapp_url: string
 }
 
+type UsageMeter = { used: number; limit: number }
+
+type HealthUsage = {
+  ok: boolean
+  mock_ai: boolean
+  mock_calls: boolean
+  storage: string
+  usage_today?: {
+    day_utc: string
+    sarvam_calls?: UsageMeter
+    stt_seconds?: { used: number; calls: number }
+    llm_calls?: UsageMeter
+    prism_calls?: UsageMeter
+    doc_ai_scans?: UsageMeter
+    voice_creates?: UsageMeter
+    voice_clone_chars?: UsageMeter
+    translate_chars?: UsageMeter
+    tts_chars?: UsageMeter
+    groq_turns?: UsageMeter
+  }
+}
+
 export function AccountScreen() {
   const session = useSession()
   const isDemo = useUniverseMode((s) => s.mode === 'demo')
@@ -33,6 +55,7 @@ export function AccountScreen() {
   const [circle, setCircle] = useState<'family' | 'friends' | 'others'>('family')
   const [relationLabel, setRelationLabel] = useState('')
   const [invite, setInvite] = useState<{ invite_link: string; whatsapp_url: string } | null>(null)
+  const [health, setHealth] = useState<HealthUsage | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [rotating, setRotating] = useState(false)
@@ -65,6 +88,9 @@ export function AccountScreen() {
         setSessions(res.sessions)
         setCurrentId(res.current_session_id)
       })
+      .catch(() => undefined)
+    api<HealthUsage>('/health', { retries: 0 })
+      .then(setHealth)
       .catch(() => undefined)
   }, [isDemo, session.token, navigate])
 
@@ -310,6 +336,82 @@ export function AccountScreen() {
               Sign out of this device
             </button>
           </div>
+        </section>
+        {/* 5. Sarvam AI Stack & Daily Spend Caps (read-only live telemetry from /health) */}
+        <section className="rounded-3xl border border-[#F2A33A]/28 bg-[#121329]/92 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#F6B95E]">
+                Usage Visibility &amp; Cost Control
+              </p>
+              <h2 className="display mt-1 text-2xl text-[#F6EFE2]">Sarvam AI Stack</h2>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#6FD4C5]/40 bg-[#0D2326]/85 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[#9EF0E3]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#6FD4C5]" />
+              {health ? (health.mock_ai ? 'Mock Mode' : 'Live AI Active') : isDemo ? 'Demo Mode' : 'Checking…'}
+            </span>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {[
+              'Saaras v4 (STT)',
+              'Sarvam Translate',
+              'Sarvam 105B',
+              'Sarvam Prism',
+              'Bulbul v4 Flash',
+              'Voice Cloning (Consented)',
+              'Document AI (Vision)',
+            ].map((prod) => (
+              <span
+                key={prod}
+                className="rounded-full border border-[#F2A33A]/35 bg-[#F2A33A]/10 px-2.5 py-1 text-[10px] font-semibold text-[#F8C268]"
+              >
+                ✓ {prod}
+              </span>
+            ))}
+          </div>
+
+          {health?.usage_today && (
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {[
+                { label: 'Total Sarvam calls', m: health.usage_today.sarvam_calls },
+                { label: 'Sarvam 105B LLM calls', m: health.usage_today.llm_calls },
+                { label: 'Sarvam Prism checks', m: health.usage_today.prism_calls },
+                { label: 'Document AI scans', m: health.usage_today.doc_ai_scans },
+                { label: 'Translate chars', m: health.usage_today.translate_chars },
+                { label: 'Bulbul TTS chars', m: health.usage_today.tts_chars },
+                { label: 'Voice clone creates', m: health.usage_today.voice_creates },
+                { label: 'Groq AI Companion turns', m: health.usage_today.groq_turns },
+              ]
+                .filter((row): row is { label: string; m: UsageMeter } => Boolean(row.m))
+                .map(({ label, m }) => {
+                  const pct = m.limit > 0 ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 0
+                  return (
+                    <div key={label} className="rounded-2xl border border-[#F6EFE2]/10 bg-[#0E0F22]/75 px-3.5 py-2.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-[#F6EFE2]/82">{label}</span>
+                        <span className="tabular-nums font-bold text-[#F6B95E]">
+                          {m.used} / {m.limit}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#F6EFE2]/10">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${pct}%`,
+                            backgroundColor: pct >= 85 ? '#C84A3A' : '#F2A33A',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+            </div>
+          )}
+          <p className="mt-3 text-[11px] leading-relaxed text-[#F6EFE2]/55">
+            Hard daily circuit breakers + permanent DB caching keep spend optimal: every audio transcript, translation, Bulbul narration, and Document AI scan runs once and replays free forever.
+            {health?.usage_today?.day_utc ? ` (UTC day: ${health.usage_today.day_utc})` : ''}
+          </p>
         </section>
       </div>
     </AppShell>

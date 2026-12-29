@@ -8,6 +8,7 @@ import httpx
 
 from app.config import get_settings
 from app.errors import AppError
+from app.services.budget import check_and_record
 
 log = logging.getLogger("adhoori.groq")
 
@@ -77,6 +78,10 @@ def generate_companion_reply(
         reply = _MOCK_REPLIES.get(language, _MOCK_REPLIES["en-IN"])
         return {"text": reply, "provider": "mock", "model": "mock-companion"}
 
+    # Enforce daily companion turn cap before hitting external Groq keys (keeps spend strictly bounded).
+    if not (settings.mock_ai and not keys):
+        check_and_record("groq_companion", units=1, family_id=family_id)
+
     # Try Groq key pool in order (primary -> fallback -> _2 -> _3 -> _4)
     last_error = "Groq companion unavailable."
     for idx, key in enumerate(keys):
@@ -120,7 +125,6 @@ def generate_companion_reply(
     if not settings.mock_ai and settings.sarvam_api_key:
         try:
             from app.services import sarvam
-            from app.services.budget import check_and_record
 
             check_and_record("llm_cmd", units=1, family_id=family_id)
             sc = sarvam._get_client(timeout_s=35.0)
