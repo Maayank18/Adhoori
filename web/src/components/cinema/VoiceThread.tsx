@@ -25,6 +25,7 @@ export type ThreadReply = {
   text_content: string | null
   reaction: string | null
   audio_url: string | null
+  audioBlob?: Blob | null
   photo_url?: string | null
   peaks?: number[]
   duration_ms?: number
@@ -221,6 +222,7 @@ function VoiceBubble({
     for (const t of reply.translations || []) init[t.language] = t
     return init
   })
+  const [localTranscript, setLocalTranscript] = useState<string | null>(reply.transcript || null)
   const [activeLang, setActiveLang] = useState<string>('original')
   const [trBusy, setTrBusy] = useState(false)
   const [trError, setTrError] = useState<string | null>(null)
@@ -252,9 +254,62 @@ function VoiceBubble({
       return
     }
     if (isDemo) {
-      setTrError(
-        `Demo includes pre-cached previews. Switch to My World for live Sarvam Translate in ${languageDisplayName(target, true)}.`,
-      )
+      if (trBusy) return
+      const knownText = (localTranscript || reply.transcript || reply.text_content || '').trim()
+      if (!knownText && !reply.audioBlob && !reply.audio_url) {
+        setTrError('Record or select a speaking note with audio to translate.')
+        return
+      }
+      setTrBusy(true)
+      try {
+        let next: VoiceReplyTranslation
+        if (knownText) {
+          const res = await api<VoiceReplyTranslation>('/demo/translate-speak', {
+            body: {
+              text: knownText,
+              source_language: srcLang,
+              target_language: target,
+              want_audio: true,
+            },
+            retries: 0,
+          })
+          next = {
+            language: res.language,
+            text: res.text,
+            audio_url: res.audio_url,
+            peaks: res.peaks || [],
+            cloned: false,
+            note: res.note,
+          }
+        } else {
+          // Real-time audio clip recorded in Demo mode -> Saaras v4 STT + Translate + Bulbul speech!
+          const blob = reply.audioBlob || (await (await fetch(reply.audio_url!)).blob())
+          const form = new FormData()
+          form.append('file', blob, 'note.webm')
+          form.append('source_language', 'auto')
+          form.append('target_language', target)
+          const res = await api<VoiceReplyTranslation & { transcript?: string }>('/demo/translate-speak-audio', {
+            form,
+            retries: 0,
+          })
+          if (res.transcript) setLocalTranscript(res.transcript)
+          next = {
+            language: res.language,
+            text: res.text,
+            audio_url: res.audio_url,
+            peaks: res.peaks || [],
+            cloned: false,
+            note: res.note,
+          }
+        }
+        setTrMap((prev) => ({ ...prev, [next.language]: next }))
+        setActiveLang(next.language)
+        onTranslated(reply.id, next)
+      } catch (err) {
+        setTrError(err instanceof Error ? err.message : `Could not translate into ${languageDisplayName(target, true)} right now.`)
+      } finally {
+        setTrBusy(false)
+      }
       return
     }
     if (!token || trBusy) return
@@ -265,7 +320,8 @@ function VoiceBubble({
         : `/replies/${reply.id}/translate`
       const res = await api<VoiceReplyTranslation & { skipped?: boolean }>(url, {
         token,
-        body: { language: target, mode: reply.can_translate_in_voice ? 'voice' : 'text' },
+        // Use consented voice clone if permitted; otherwise narrate cleanly via Sarvam Bulbul so every language plays aloud!
+        body: { language: target, mode: reply.can_translate_in_voice ? 'voice' : 'narrate' },
       })
       if (res.skipped) {
         setActiveLang('original')
@@ -536,8 +592,9 @@ export function VoiceThread({
         text_content: null,
         photo_url: pickedPhoto?.url || null,
         audio_url: audioUrl,
+        audioBlob: recorder.blob || null,
         duration_ms: elapsed * 1000,
-        language: 'hi-IN',
+        language: 'auto',
         same_language: true,
         created_at: new Date().toISOString(),
       })

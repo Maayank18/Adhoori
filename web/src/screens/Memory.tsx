@@ -164,9 +164,36 @@ export function MemoryScreen() {
       return
     }
     if (isDemo) {
-      setTrError(
-        `Demo includes pre-cached Hindi, English, Tamil, Telugu & Marathi previews. Switch to My World for live Sarvam Translate in ${langLabel(target)}.`,
-      )
+      setTrBusy(true)
+      try {
+        const res = await api<MemoryTranslation>('/demo/translate-speak', {
+          body: {
+            text: memory.transcript_original || memory.transcript || memory.title,
+            source_language: memory.language,
+            target_language: target,
+            want_audio: true,
+          },
+          retries: 0,
+        })
+        const next: MemoryTranslation = {
+          language: res.language,
+          text: res.text,
+          audio_url: res.audio_url,
+          peaks: res.peaks || [],
+          cloned: false,
+          note: res.note,
+        }
+        setMemory((prev) =>
+          prev
+            ? { ...prev, translations: [...(prev.translations || []).filter((t) => t.language !== next.language), next] }
+            : prev,
+        )
+        setActiveLang(next.language)
+      } catch (err) {
+        setTrError(err instanceof Error ? err.message : `Could not translate into ${langLabel(target)} right now.`)
+      } finally {
+        setTrBusy(false)
+      }
       return
     }
     if (!token) return
@@ -174,7 +201,8 @@ export function MemoryScreen() {
     try {
       const res = await api<MemoryTranslation & { skipped?: boolean }>(`/memories/${memory.id}/translate`, {
         token,
-        body: { language: target, mode: memory.can_translate_in_voice ? 'voice' : 'text' },
+        // Use consented voice clone if permitted; otherwise speak via neutral Sarvam Bulbul narration!
+        body: { language: target, mode: memory.can_translate_in_voice ? 'voice' : 'narrate' },
       })
       if (res.skipped) {
         setActiveLang('original')

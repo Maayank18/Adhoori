@@ -388,7 +388,9 @@ def translate_memory(memory_id: str, body: ReplyTranslateRequest | None = None, 
     pipeline = loads(memory.get("pipeline_json"), {}) or {}
     src_lang = memory.get("language") or "hi-IN"
     target_lang = (body.language if body and body.language else me["language"]) or "hi-IN"
-    want_voice = (body.mode if body else "voice") != "text"
+    req_mode = (body.mode if body else "voice") or "voice"
+    want_voice = req_mode != "text"
+    want_narrate = req_mode == "narrate"
 
     # Determine the safe audio source path (respecting Part 2 privacy lock for Adhoori memories).
     source_audio_path = pipeline.get("audio_path")
@@ -422,7 +424,11 @@ def translate_memory(memory_id: str, body: ReplyTranslateRequest | None = None, 
         "select language, translated_text, audio_path, peaks_json, cloned, note from memory_translations where memory_id = ? and language = ?",
         (memory_id, target_lang),
     )
-    if cached and (not want_voice or cached.get("audio_path") or cached.get("note")):
+    if cached and (
+        not want_voice
+        or cached.get("audio_path")
+        or (not want_narrate and cached.get("note"))
+    ):
         return {
             "language": cached["language"],
             "text": cached["translated_text"],
@@ -487,7 +493,20 @@ def translate_memory(memory_id: str, body: ReplyTranslateRequest | None = None, 
                 has_consent = bool(pipeline.get("consent_granted") or _member_has_voice_consent(memory["author_id"]))
                 voice_id = author.get("voice_id") if author else None
                 if not has_consent:
-                    note = "Original voice kept (speaker did not grant voice-cloning permission). Showing translated text."
+                    if want_narrate:
+                        try:
+                            sarvam.speak_narration(translated_text, target_lang, out_wav, family_id=family["id"])
+                            audio_path = f"{family['id']}/memories/{memory_id}/nar-{target_lang}-{secrets.token_hex(4)}.wav"
+                            storage.save(audio_path, out_wav.read_bytes())
+                            try:
+                                peaks = audio_svc.compute_peaks(out_wav, bars=64)
+                            except Exception:
+                                peaks = [0.3] * 64
+                            note = "Translated narration · Sarvam Bulbul (original voice one tap away)."
+                        except Exception:
+                            note = "Translated text ready (audio narration unavailable right now)."
+                    else:
+                        note = "Original voice kept (speaker did not grant voice-cloning permission). Showing translated text."
                 else:
                     if not voice_id:
                         try:
@@ -515,7 +534,26 @@ def translate_memory(memory_id: str, body: ReplyTranslateRequest | None = None, 
                                 peaks = [0.3] * 64
                             cloned = True
                         except Exception:
-                            note = "Translated voice unavailable right now. Showing translated text and original audio."
+                            if want_narrate:
+                                try:
+                                    sarvam.speak_narration(translated_text, target_lang, out_wav, family_id=family["id"])
+                                    audio_path = f"{family['id']}/memories/{memory_id}/nar-{target_lang}-{secrets.token_hex(4)}.wav"
+                                    storage.save(audio_path, out_wav.read_bytes())
+                                    peaks = audio_svc.compute_peaks(out_wav, bars=64)
+                                    note = "Translated narration · Sarvam Bulbul (voice clone temporarily busy)."
+                                except Exception:
+                                    note = "Translated voice unavailable right now. Showing translated text and original audio."
+                            else:
+                                note = "Translated voice unavailable right now. Showing translated text and original audio."
+                    elif want_narrate:
+                        try:
+                            sarvam.speak_narration(translated_text, target_lang, out_wav, family_id=family["id"])
+                            audio_path = f"{family['id']}/memories/{memory_id}/nar-{target_lang}-{secrets.token_hex(4)}.wav"
+                            storage.save(audio_path, out_wav.read_bytes())
+                            peaks = audio_svc.compute_peaks(out_wav, bars=64)
+                            note = "Translated narration · Sarvam Bulbul (original voice one tap away)."
+                        except Exception:
+                            note = "Could not build voice profile from this clip. Showing translated text and original audio."
                     else:
                         note = "Could not build voice profile from this clip. Showing translated text and original audio."
 
@@ -906,7 +944,9 @@ def translate_reply(reply_id: str, body: ReplyTranslateRequest | None = None, au
 
     src_lang = reply.get("language") or "hi-IN"
     target_lang = (body.language if body and body.language else me["language"]) or "hi-IN"
-    want_voice = (body.mode if body else "voice") != "text"
+    r_mode = (body.mode if body else "voice") or "voice"
+    want_voice = r_mode != "text"
+    want_narrate = r_mode == "narrate"
 
     # Zero-cost fast path 1: same language.
     if _base_lang(src_lang) == _base_lang(target_lang):
@@ -922,7 +962,11 @@ def translate_reply(reply_id: str, body: ReplyTranslateRequest | None = None, au
         "select language, translated_text, audio_path, peaks_json, cloned, note from reply_translations where reply_id = ? and language = ?",
         (reply_id, target_lang),
     )
-    if cached and (not want_voice or cached.get("audio_path") or cached.get("note")):
+    if cached and (
+        not want_voice
+        or cached.get("audio_path")
+        or (not want_narrate and cached.get("note"))
+    ):
         return {
             "language": cached["language"],
             "text": cached["translated_text"],
@@ -994,10 +1038,24 @@ def translate_reply(reply_id: str, body: ReplyTranslateRequest | None = None, au
                 author = db.one("select id, name, voice_id from members where id = ?", (reply["author_id"],))
                 has_consent = _member_has_voice_consent(reply["author_id"])
                 voice_id = author.get("voice_id") if author else None
-                if not has_consent:
-                    note = "Original voice kept (speaker has not given voice-cloning permission). Showing translated text."
-                elif not voice_id:
-                    note = "No saved voice profile yet for this speaker. Showing translated text and original audio."
+                if not has_consent or not voice_id:
+                    if want_narrate:
+                        try:
+                            sarvam.speak_narration(translated_text, target_lang, out_wav, family_id=family["id"])
+                            out_bytes = out_wav.read_bytes()
+                            audio_path = f"{family['id']}/replies/{t_id}/nar-{reply_id}-{target_lang}-{secrets.token_hex(4)}.wav"
+                            storage.save(audio_path, out_bytes)
+                            try:
+                                peaks = audio_svc.compute_peaks(out_wav, bars=64)
+                            except Exception:
+                                peaks = [0.3] * 64
+                            note = "Translated narration · Sarvam Bulbul (original voice one tap away)."
+                        except Exception:
+                            note = "Translated text ready (audio narration unavailable right now)."
+                    elif not has_consent:
+                        note = "Original voice kept (speaker has not given voice-cloning permission). Showing translated text."
+                    else:
+                        note = "No saved voice profile yet for this speaker. Showing translated text and original audio."
                 else:
                     try:
                         sarvam.clone_speech(voice_id, translated_text, target_lang, out_wav, family_id=family["id"])
@@ -1010,7 +1068,18 @@ def translate_reply(reply_id: str, body: ReplyTranslateRequest | None = None, au
                             peaks = [0.3] * 64
                         cloned = True
                     except Exception:
-                        note = "Translated voice unavailable right now. Showing translated text and original audio."
+                        if want_narrate:
+                            try:
+                                sarvam.speak_narration(translated_text, target_lang, out_wav, family_id=family["id"])
+                                out_bytes = out_wav.read_bytes()
+                                audio_path = f"{family['id']}/replies/{t_id}/nar-{reply_id}-{target_lang}-{secrets.token_hex(4)}.wav"
+                                storage.save(audio_path, out_bytes)
+                                peaks = audio_svc.compute_peaks(out_wav, bars=64)
+                                note = "Translated narration · Sarvam Bulbul (original voice one tap away)."
+                            except Exception:
+                                note = "Translated voice unavailable right now. Showing translated text and original audio."
+                        else:
+                            note = "Translated voice unavailable right now. Showing translated text and original audio."
 
             db.execute(
                 """

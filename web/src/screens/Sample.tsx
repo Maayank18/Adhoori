@@ -101,16 +101,23 @@ export function SampleScreen() {
   const [simSeconds, setSimSeconds] = useState(0)
   const [unlocked, setUnlocked] = useState(false)
   const [selectedLang, setSelectedLang] = useState<string>('hi-IN')
-  const [trCache, setTrCache] = useState<Record<string, { question: string; part1: string; part2: string }>>({
+  const [trCache, setTrCache] = useState<
+    Record<string, { question: string; part1: string; part2: string; audio_url?: string | null; part2_audio_url?: string | null; peaks?: number[] }>
+  >({
     'hi-IN': {
       question: STATIC_SAMPLE.question,
       part1: STATIC_SAMPLE.transcript_part1,
       part2: STATIC_SAMPLE.transcript_part2,
+      audio_url: STATIC_SAMPLE.part1_url,
+      part2_audio_url: STATIC_SAMPLE.part2_url,
+      peaks: STATIC_SAMPLE.peaks?.part1,
     },
     'ta-IN': {
       question: 'பாட்டி, திருமண நாளில் என்ன நடந்தது?',
       part1: ORIGINAL_TA_PART1,
       part2: 'அவர் கையில் ஒரு சிறிய பெட்டி இருந்தது. உள்ளே என் பாட்டி எழுதிய கடிதம் இருந்தது.',
+      audio_url: STATIC_SAMPLE.original_url,
+      peaks: STATIC_SAMPLE.peaks?.original,
     },
     'en-IN': {
       question: 'Nani, what happened on the wedding day?',
@@ -125,19 +132,31 @@ export function SampleScreen() {
 
   const handleLangChange = async (code: string) => {
     setTrError(null)
-    if (trCache[code]) {
+    if (trCache[code] && (code === 'hi-IN' || code === 'ta-IN' || trCache[code].audio_url)) {
       setSelectedLang(code)
       return
     }
     setTrBusy(true)
     try {
-      const res = await api<{ language: string; question: string; part1: string; part2: string }>(
-        '/sample/translate',
-        { body: { language: code }, retries: 0 },
-      )
+      const res = await api<{
+        language: string
+        question: string
+        part1: string
+        part2: string
+        audio_url?: string | null
+        part2_audio_url?: string | null
+        peaks?: number[]
+      }>('/sample/translate', { body: { language: code }, retries: 0 })
       setTrCache((prev) => ({
         ...prev,
-        [res.language]: { question: res.question, part1: res.part1, part2: res.part2 },
+        [res.language]: {
+          question: res.question,
+          part1: res.part1,
+          part2: res.part2,
+          audio_url: res.audio_url,
+          part2_audio_url: res.part2_audio_url,
+          peaks: res.peaks,
+        },
       }))
       setSelectedLang(res.language)
     } catch (err) {
@@ -189,12 +208,11 @@ export function SampleScreen() {
   const activeText = unlocked ? activeTr.part2 || sample.transcript_part2 || '' : activeTr.part1 || sample.transcript_part1 || ''
   const cues = useMemo(() => buildTimedCues(activeText, duration), [activeText, duration])
 
-  const audioSrc =
-    showOriginal && sample.original_url
+  const audioSrc = unlocked
+    ? activeTr.part2_audio_url || (selectedLang === 'hi-IN' ? sample.part2_url : activeTr.audio_url) || sample.part1_url
+    : showOriginal && sample.original_url
       ? sample.original_url
-      : unlocked && sample.part2_url
-        ? sample.part2_url
-        : sample.part1_url
+      : activeTr.audio_url || sample.part1_url
 
   const activeCue = cue || (cues.length > 0 ? cues[0] : null)
 
@@ -309,9 +327,11 @@ export function SampleScreen() {
             peaks={
               showOriginal && sample.original_url
                 ? sample.peaks?.original
-                : unlocked
-                  ? sample.peaks?.part2
-                  : sample.peaks?.part1
+                : activeTr.peaks?.length
+                  ? activeTr.peaks
+                  : unlocked
+                    ? sample.peaks?.part2
+                    : sample.peaks?.part1
             }
             cues={cues}
             autoPlay={unlocked}

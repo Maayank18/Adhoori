@@ -233,7 +233,44 @@ export function HeirloomsScreen() {
       return
     }
     if (isDemo) {
-      setNote('Demo wedding card & album note include Hindi and English previews. Live mode translates all 10 languages!')
+      setTrBusy(true)
+      setError(null)
+      try {
+        const res = await api<{
+          language: string
+          text: string
+          audio_url: string | null
+          peaks: number[]
+          note?: string | null
+        }>('/demo/translate-speak', {
+          body: {
+            text: item.extracted_text || item.title,
+            source_language: item.source_language,
+            target_language: target,
+            want_audio: true,
+          },
+          retries: 0,
+        })
+        setItems((prev) =>
+          prev.map((h) =>
+            h.id === item.id
+              ? {
+                  ...h,
+                  translations: { ...h.translations, [res.language]: res.text },
+                  narrations: res.audio_url
+                    ? { ...h.narrations, [res.language]: { audio_url: res.audio_url, peaks: res.peaks || [] } }
+                    : h.narrations,
+                }
+              : h,
+          ),
+        )
+        setViewLang(res.language)
+        if (res.note) setNote(res.note)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not translate this document right now.')
+      } finally {
+        setTrBusy(false)
+      }
       return
     }
     if (!token) return

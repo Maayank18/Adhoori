@@ -165,9 +165,27 @@ export function UniverseScreen() {
       return
     }
     if (isDemo) {
-      setTrError(
-        `Demo includes pre-cached Hindi, English, Tamil, Telugu & Marathi previews. Switch to My World for live Sarvam Translate in ${languageDisplayName(code, true)}.`,
-      )
+      setTrBusy(true)
+      try {
+        const res = await api<UniverseTranslation>('/demo/translate-speak', {
+          body: {
+            text: memory.transcript || memory.title,
+            source_language: memory.language || 'hi-IN',
+            target_language: code,
+            want_audio: true,
+          },
+          retries: 0,
+        })
+        setTrCache((prev) => ({
+          ...prev,
+          [memory.id]: { ...(prev[memory.id] || {}), [res.language]: res },
+        }))
+        setActiveLangForMem(memory.id, res.language)
+      } catch (err) {
+        setTrError(err instanceof Error ? err.message : `Could not translate into ${languageDisplayName(code, true)} right now.`)
+      } finally {
+        setTrBusy(false)
+      }
       return
     }
     if (!token) return
@@ -175,7 +193,7 @@ export function UniverseScreen() {
     try {
       const res = await api<UniverseTranslation & { skipped?: boolean }>(`/memories/${memory.id}/translate`, {
         token,
-        body: { language: code },
+        body: { language: code, mode: 'narrate' },
       })
       if (res.skipped) {
         setActiveLangForMem(memory.id, 'original')

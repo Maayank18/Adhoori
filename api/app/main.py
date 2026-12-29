@@ -56,7 +56,7 @@ _EXPENSIVE_HITS: dict[str, deque] = defaultdict(deque)
 def _is_expensive_path(path: str, method: str) -> bool:
     if method != "POST":
         return False
-    if path in {"/transcribe", "/voice-command", "/families/join", "/auth/pair", "/heirlooms", "/memories", "/companion/turn"}:
+    if path in {"/transcribe", "/voice-command", "/families/join", "/auth/pair", "/heirlooms", "/memories", "/companion/turn", "/demo/translate-speak", "/demo/translate-speak-audio"}:
         return True
     if path.endswith(("/answer", "/retry", "/question-voice", "/consent", "/cut", "/call", "/translate", "/read-aloud")):
         return True

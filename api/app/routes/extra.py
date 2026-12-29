@@ -1,7 +1,9 @@
+import base64
+import hashlib
 import shutil
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
@@ -178,7 +180,174 @@ def _find_sample_asset(fixtures_dir: Path, stem: str) -> Path | None:
 
 _SAMPLE_CACHE: dict | None = None
 _SAMPLE_TR_CACHE: dict[str, dict] = {}
+_DEMO_TR_CACHE: dict[str, dict] = {}
 _VALID_SAMPLE_LANGS = {"hi-IN", "ta-IN", "te-IN", "bn-IN", "mr-IN", "gu-IN", "kn-IN", "ml-IN", "pa-IN", "en-IN"}
+
+
+def _speak_to_data_url(text: str, language: str) -> tuple[str | None, list[float]]:
+    """Generate a compact Sarvam Bulbul WAV data URL + waveform peaks (bounded at 480 chars)."""
+    from app.services import audio as audio_svc
+
+    settings = get_settings()
+    work_dir = settings.data_dir / "work" / f"tts-{hashlib.sha1(f'{language}:{text}'.encode('utf-8')).hexdigest()[:12]}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    wav_path = work_dir / "out.wav"
+    try:
+        sarvam.speak_narration(text[:480], language, wav_path)
+        raw = wav_path.read_bytes()
+        data_url = "data:audio/wav;base64," + base64.b64encode(raw).decode("ascii")
+        try:
+            peaks = audio_svc.compute_peaks(wav_path, bars=48)
+        except Exception:
+            peaks = [0.3] * 48
+        return data_url, peaks
+    finally:
+        wav_path.unlink(missing_ok=True)
+        try:
+            work_dir.rmdir()
+        except Exception:
+            pass
+
+
+class DemoTranslateSpeakRequest(BaseModel):
+    text: str
+    source_language: str = "hi-IN"
+    target_language: str = "en-IN"
+    want_audio: bool = True
+
+
+@router.post("/demo/translate-speak")
+def demo_translate_speak(body: DemoTranslateSpeakRequest):
+    """Public, permanently cached Sarvam Translate + Bulbul narration for Demo Universe (all 10 Indian languages)."""
+    target = (body.target_language or "en-IN").strip()
+    source = (body.source_language or "hi-IN").strip()
+    text = (body.text or "").strip()[:600]
+    if target not in _VALID_SAMPLE_LANGS:
+        raise AppError("unsupported_language", "Please choose one of the 10 supported Indian languages.", 400)
+    if not text:
+        raise AppError("empty_text", "No text available to translate.", 400)
+
+    cache_key = f"{hashlib.sha1(text.encode('utf-8')).hexdigest()[:16]}:{target}"
+    cached = _DEMO_TR_CACHE.get(cache_key)
+    if cached and (not body.want_audio or cached.get("audio_url")):
+        return {**cached, "cached": True}
+
+    settings = get_settings()
+    if settings.mock_ai:
+        audio_url, peaks = (None, [])
+        if body.want_audio:
+            try:
+                audio_url, peaks = _speak_to_data_url(text, target)
+            except Exception:
+                audio_url, peaks = (None, [])
+        entry = {
+            "language": target,
+            "text": text if source == target else f"[{target}] {text}",
+            "audio_url": audio_url,
+            "peaks": peaks,
+            "cloned": False,
+            "note": "Mock mode preview — set MOCK_AI=false with SARVAM_API_KEY for live voice translation.",
+        }
+        _DEMO_TR_CACHE[cache_key] = entry
+        return {**entry, "cached": False}
+
+    translated = (
+        text
+        if source.split("-")[0] == target.split("-")[0]
+        else sarvam.translate_text(text, source=source, target=target, names=["Mayank", "Nani", "Dadu", "Kanchan", "Deepak", "Emily", "Tom", "Steve", "Kavya", "Rohan", "Priya", "Arjun"])
+    ).strip()
+
+    audio_url, peaks = (None, [])
+    note = "Translated & spoken by Sarvam Translate + Bulbul v4 Flash (cached for instant replay)."
+    if body.want_audio:
+        try:
+            audio_url, peaks = _speak_to_data_url(translated, target)
+        except Exception:
+            note = "Translated text ready (audio narration unavailable right now)."
+
+    entry = {
+        "language": target,
+        "text": translated,
+        "audio_url": audio_url,
+        "peaks": peaks,
+        "cloned": False,
+        "note": note,
+    }
+    _DEMO_TR_CACHE[cache_key] = entry
+    return {**entry, "cached": False}
+
+
+@router.post("/demo/translate-speak-audio")
+async def demo_translate_speak_audio(
+    file: UploadFile = File(...),
+    source_language: str = Form(default=""),
+    target_language: str = Form(default="en-IN"),
+):
+    """Real-time Demo audio translator: Saaras v4 STT -> Sarvam Translate -> Bulbul v4 Flash speech (all 10 languages)."""
+    from app.services import audio as audio_svc
+    from app.storage import safe_audio_ext
+
+    target = (target_language or "en-IN").strip()
+    if target not in _VALID_SAMPLE_LANGS:
+        raise AppError("unsupported_language", "Please choose one of the 10 supported Indian languages.", 400)
+
+    data = await file.read()
+    check_audio(len(data))
+    settings = get_settings()
+    work_dir = settings.data_dir / "work" / f"demo-stt-{new_id()}"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    raw = work_dir / f"source.{safe_audio_ext(file.filename)}"
+    wav = work_dir / "converted.wav"
+    try:
+        raw.write_bytes(data)
+        try:
+            audio_svc.convert_to_wav(raw, wav)
+            if audio_svc.duration_ms(wav) > settings.max_short_audio_seconds * 1000 + 5000:
+                raise AppError("audio_too_long", f"Please keep clips under {settings.max_short_audio_seconds} seconds.", 400)
+            stt_in = wav
+        except AppError:
+            raise
+        except Exception:
+            stt_in = raw
+
+        lang_hint = source_language.strip() if source_language and source_language != "auto" else None
+        stt = transcribe_wav(stt_in, language=lang_hint, mode="codemix")
+        transcript = (stt.get("transcript") or "").strip()
+        detected = stt.get("language_code") or source_language or "hi-IN"
+        if not transcript:
+            raise AppError("empty_transcript", "Could not hear clear speech — try speaking a little closer.", 422)
+
+        translated = (
+            transcript
+            if detected.split("-")[0] == target.split("-")[0]
+            else sarvam.translate_text(transcript, source=detected, target=target)
+        ).strip()
+
+        audio_url, peaks = (None, [])
+        note = "Transcribed with Sarvam Saaras v4 · Translated & spoken with Bulbul v4 Flash."
+        try:
+            audio_url, peaks = _speak_to_data_url(translated, target)
+        except Exception:
+            note = "Transcribed & translated (audio narration unavailable right now)."
+
+        return {
+            "transcript": transcript,
+            "detected_language": detected,
+            "language": target,
+            "text": translated,
+            "audio_url": audio_url,
+            "peaks": peaks,
+            "cloned": False,
+            "note": note,
+            "cached": False,
+        }
+    finally:
+        raw.unlink(missing_ok=True)
+        wav.unlink(missing_ok=True)
+        try:
+            work_dir.rmdir()
+        except Exception:
+            pass
 
 
 class SampleTranslateRequest(BaseModel):
@@ -187,7 +356,7 @@ class SampleTranslateRequest(BaseModel):
 
 @router.post("/sample/translate")
 def translate_sample_story(body: SampleTranslateRequest):
-    """Cached public translation of the tiny sample story into all 10 Indian languages."""
+    """Cached public translation + Bulbul spoken audio of the sample story in all 10 Indian languages."""
     from app.fixtures.sample import SAMPLE_STORY
 
     lang = (body.language or "en-IN").strip()
@@ -200,6 +369,9 @@ def translate_sample_story(body: SampleTranslateRequest):
             "question": SAMPLE_STORY["question_hi"],
             "part1": SAMPLE_STORY["part1_hi"],
             "part2": SAMPLE_STORY["part2_hi"],
+            "audio_url": "/sample/part1.wav",
+            "part2_audio_url": "/sample/part2.wav",
+            "peaks": [],
             "cached": True,
         }
     if lang == "ta-IN":
@@ -210,6 +382,9 @@ def translate_sample_story(body: SampleTranslateRequest):
             "part2": "அவர் கையில் " + SAMPLE_STORY["original_ta"].split("அவர் கையில்")[1].strip()
             if "அவர் கையில்" in SAMPLE_STORY["original_ta"]
             else "",
+            "audio_url": "/sample/original.wav",
+            "part2_audio_url": None,
+            "peaks": [],
             "cached": True,
         }
     if lang in _SAMPLE_TR_CACHE:
@@ -230,7 +405,27 @@ def translate_sample_story(body: SampleTranslateRequest):
         q_tr = sarvam.translate_text(SAMPLE_STORY["question_hi"], source="hi-IN", target=lang, names=["Riya", "Nani"])
         p1_tr = sarvam.translate_text(SAMPLE_STORY["part1_hi"], source="hi-IN", target=lang, names=["Nani"])
         p2_tr = sarvam.translate_text(SAMPLE_STORY["part2_hi"], source="hi-IN", target=lang, names=["Nani"])
-    entry = {"language": lang, "question": q_tr, "part1": p1_tr, "part2": p2_tr}
+
+    audio_url, peaks = (None, [])
+    part2_audio_url = None
+    try:
+        audio_url, peaks = _speak_to_data_url(p1_tr, lang)
+    except Exception:
+        audio_url, peaks = (None, [])
+    try:
+        part2_audio_url, _ = _speak_to_data_url(p2_tr, lang)
+    except Exception:
+        part2_audio_url = None
+
+    entry = {
+        "language": lang,
+        "question": q_tr,
+        "part1": p1_tr,
+        "part2": p2_tr,
+        "audio_url": audio_url,
+        "part2_audio_url": part2_audio_url,
+        "peaks": peaks,
+    }
     _SAMPLE_TR_CACHE[lang] = entry
     return {**entry, "cached": False}
 

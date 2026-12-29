@@ -302,9 +302,37 @@ export function CinemaPortalViewer({
       return
     }
     if (isDemo) {
-      setTrError(
-        `Demo includes pre-recorded Hindi, English, Tamil, Telugu & Marathi previews. Switch to My World for live Sarvam Translate in ${langLabel(target)}.`,
-      )
+      setTrBusy(true)
+      try {
+        const res = await api<{
+          language: string
+          text: string
+          audio_url: string | null
+          peaks: number[]
+          cloned: boolean
+          note?: string | null
+        }>('/demo/translate-speak', {
+          body: {
+            text: active.transcript || active.title,
+            source_language: active.language,
+            target_language: target,
+            want_audio: true,
+          },
+          retries: 0,
+        })
+        setMemories((prev) =>
+          prev.map((m) =>
+            m.id === active.id
+              ? { ...m, translations: [...m.translations.filter((t) => t.language !== res.language), res] }
+              : m,
+          ),
+        )
+        setActiveLang(res.language)
+      } catch (err) {
+        setTrError(err instanceof Error ? err.message : `Could not translate into ${langLabel(target)} right now.`)
+      } finally {
+        setTrBusy(false)
+      }
       return
     }
     if (!token) return
@@ -318,7 +346,7 @@ export function CinemaPortalViewer({
         peaks: number[]
         cloned: boolean
         note?: string | null
-      }>(`/memories/${active.id}/translate`, { token, body: { language: target } })
+      }>(`/memories/${active.id}/translate`, { token, body: { language: target, mode: 'narrate' } })
       if (res.skipped) {
         setActiveLang('original')
         return
